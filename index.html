@@ -7,11 +7,6 @@
 <meta name="theme-color" content="#f4f5f7" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#101318" media="(prefers-color-scheme: dark)">
 <title>マネー管理</title>
-<link rel="manifest" href="manifest.webmanifest">
-<link rel="apple-touch-icon" href="icon-180.png">
-<meta name="apple-mobile-web-app-title" content="マネー管理">
-<meta name="mobile-web-app-capable" content="yes">
-
 <style>
 :root{--bg:#f4f5f7;--card:#fff;--ink:#1c2330;--mute:#7a8494;--line:#e8eaee;--acc:#2f6fd0;--pos:#1a8f5c;--neg:#d9453b;--field:#f0f2f5;--warn:#c9831a;--grad:#2f6fd0}
 @media (prefers-color-scheme:dark){:root{--bg:#101318;--card:#1a1f27;--ink:#eef1f5;--mute:#94a0b0;--line:#2a313c;--acc:#6ea3f5;--pos:#4cc79a;--neg:#f08a6c;--field:#242b35;--warn:#e8b04a;--grad:#2f5fb8}}
@@ -400,7 +395,11 @@ function linkCardBills(){
 function fixBillDates(){
   const t=today();let n=0;
   S.txns.forEach(x=>{
-    if(!x.bill||!x.card||x.dateSet||x.type!=='expense')return;
+    if(!x.bill||!x.card||x.type!=='expense')return;
+    if(x.dateSet){/* 日付を自分で決めた請求も、12月分からは土日祝なら次の平日にずらす */
+      const cur=x.payDate||x.date;if(cur<'2026-12-01')return;
+      const d=nextBiz(cur);if(d!==cur){x.payDate=d;x.date=d;n++}
+      return}
     const c=S.cards.find(z=>z.id===x.card);if(!c||!num(c.payDay))return;
     const cur=x.payDate||x.date;
     const d=payDayStr(ymOf(cur),num(c.payDay));
