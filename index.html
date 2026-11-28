@@ -1333,7 +1333,14 @@ function parseAssetLine0(line){
     if((m=t.match(/(?:毎月)?\s*(\d{1,2})\s*日\s*(?:払い?|支払い?|引き?落とし?|引落|入金)?/))){day=num(m[1]);t=t.replace(m[0],' ')}
     let sy=null;if((m=t.match(/(?:(\d{4})年)?\s*(\d{1,2})月\s*から/))){const yy=m[1]?num(m[1]):new Date().getFullYear();sy=yy+'-'+pad(num(m[2]));if(!m[1]&&sy>ymOf(today()))sy=(yy-1)+sy.slice(4);t=t.replace(m[0],' ')}
     t=t.replace(/毎月|月々/g,' ');
-    const y=takeYen(t);if(!(y.v>0))return{kind:'bad',text:String(line).trim()};
+    const y=takeYen(t);
+    if(!(y.v>0)){/* 金額が無いときは、これまでの同じ名前の支払いから、金額・口座・カードを引き継ぐ */
+      const nm0=cleanAssetName(stripAcc(y.t),'固定費');if(!nm0)return{kind:'bad',text:String(line).trim()};
+      const k=nameCore(nm0),past=S.txns.filter(x=>x.type==='expense'&&!x.bill&&num(x.amount)>0&&(nameCore(x.memo||'').includes(k)||nameCore(catName(x.cat)||'')===k)).sort((a,b)=>a.date<b.date?1:-1);
+      if(!past.length)return{kind:'bad',text:String(line).trim()};
+      const h=past[0];
+      return{kind:'fixed',startYm:sy,name:nm0,amount:num(h.amount),day:day||num(h.date.slice(8)),inferAcc:h.acc||null,inferCard:h.card||null,income:false};
+    }
     const nm=cleanAssetName(stripAcc(y.t),'固定費');
     return{kind:'fixed',startYm:sy,name:nm,amount:y.v,day:day||25,income:/給料|給与|ボーナス|賞与|年金|家賃収入/.test(nm)||SIDE_RE.test(nm)};
   }
@@ -1437,7 +1444,7 @@ function applyAssetText(text,accId){
       items.filter(x=>x.kind==='fixed').forEach(x=>{
         const ex=fuzzyFind(S.recs,x.name);
         const cat=x.income?null:voiceCat(x.name);
-        const o={type:x.income?'income':'expense',name:x.name,amount:x.amount,day:x.day,tags:['固定費'],cat,acc:accIn(x)||(ex?ex.acc:acc),card:null};
+        const o={type:x.income?'income':'expense',name:x.name,amount:x.amount,day:x.day,tags:['固定費'],cat,acc:accIn(x)||x.inferAcc||(ex?ex.acc:acc),card:x.inferCard||null};
         if(ex){Object.assign(ex,o);if(x.startYm&&x.startYm<(ex.startYm||'9999')){ex.startYm=x.startYm;ex.last=null}}else S.recs.push({id:uid('r'),startYm:x.startYm||ymOf(today()),...o});
       });
       gen();tab=items.every(x=>x.kind==='fixed')?'pay':'assets'
