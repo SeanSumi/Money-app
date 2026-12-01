@@ -240,7 +240,7 @@ function cardCycle(c){
 }
 function cardInfo(c){
   const m={},t=today();
-  S.txns.forEach(x=>{if(x.type==='expense'&&x.card===c.id){const s=x.bill&&x.payDate?{key:addM(ymOf(x.payDate),-(c.offset==null?1:num(c.offset))),pay:x.payDate}:stmtOf(c,x.date);const e=m[s.key]||(m[s.key]={key:s.key,pay:s.pay,total:0,n:0,self:0});e.total+=x.amount;e.n++;if(x.acc&&x.date<=t)e.self+=x.amount}});
+  S.txns.forEach(x=>{if(x.type==='expense'&&x.card===c.id){const s=(x.bill||x.payOv)&&x.payDate?{key:addM(ymOf(x.payDate),-(c.offset==null?1:num(c.offset))),pay:x.payDate}:stmtOf(c,x.date);const e=m[s.key]||(m[s.key]={key:s.key,pay:s.pay,total:0,n:0,self:0});e.total+=x.amount;e.n++;if(x.acc&&x.date<=t)e.self+=x.amount}});
   const st=Object.values(m).sort((a,b)=>a.pay<b.pay?-1:1),up=st.filter(s=>s.pay>t);
   return{st,unpaid:up.reduce((a,s)=>a+s.total,0),debited:st.filter(s=>s.pay<=t).reduce((a,s)=>a+s.total-(s.self||0),0),next:up[0]||null};
 }
@@ -551,7 +551,7 @@ function pieSvg(rows,total,label){
     g+=`<path d="M${P(R,a0)} A${R} ${R} 0 ${lg} 1 ${P(R,a1)} L${P(r,a1)} A${r} ${r} 0 ${lg} 0 ${P(r,a0)} Z" fill="${w.color}" stroke="#fff" stroke-width="1"/>`;a0=a1});
   return`<svg viewBox="0 0 200 200" style="width:230px;max-width:70%;display:block;margin:6px auto" role="img" aria-label="カテゴリ別の支出の円グラフ">${g}<text x="100" y="95" text-anchor="middle" font-size="11" fill="#7b8794">${label||'支出合計'}</text><text x="100" y="115" text-anchor="middle" font-size="15" font-weight="700" fill="currentColor">${yen(total)}</text></svg>`;
 }
-let calDay='';
+let calDay='',calBills=[];
 const shortYen=n=>n>=10000?(Math.round(n/1000)/10)+'万':String(n);
 function calV(){
   if(!S.accounts.length)return onboarding();
@@ -603,8 +603,10 @@ function calV(){
   </div>`;}}
   {const dp=pays.filter(p=>p.date===calDay),sm=k=>dp.filter(p=>p.kind===k).reduce((x,p)=>x+p.amount,0),c=sm('card'),l=sm('loan');
   h+=`<div class="list"><div class="li"><span>💳 カード支払いの合計</span><b>${yen(c)}</b></div><div class="li"><span>🏦 ローンの合計</span><b>${yen(l)}</b></div><div class="li"><span><b>合計（カード＋ローン）</b></span><b>${yen(c+l)}</b></div></div>`;}
-  if(bills.length)h+=`<div class="list">${bills.map(p=>`<button class="li" data-a="${p.act}"><span class="ic">${KICON[p.kind]}</span><div class="l"><div class="t">${esc(p.name)}</div><div class="s">${KINDS[p.kind]}${p.sub?' ・ '+esc(p.sub):''} ・ ${p.done?'済':'予定'}</div></div><div class="r ${p.kind==='income'?'pos':''}">${p.kind==='income'?'+':''}${yen(p.amount)}</div></button>`).join('')}</div>`;
-  if(dayTx.length)h+=`<div class="list" style="margin-top:8px">${dayTx.map(txnRow).join('')}</div>`;
+  calBills=bills;
+  const chgBtn=(a)=>`<button class="btn" data-a="${a}" style="margin:0 0 0 6px;padding:0 12px;white-space:nowrap;align-self:center">変更</button>`;
+  if(bills.length)h+=`<div class="list">${bills.map((p,i)=>`<div style="display:flex;align-items:stretch"><div style="flex:1;min-width:0"><button class="li" data-a="${p.act}"><span class="ic">${KICON[p.kind]}</span><div class="l"><div class="t">${esc(p.name)}</div><div class="s">${KINDS[p.kind]}${p.sub?' ・ '+esc(p.sub):''} ・ ${p.done?'済':'予定'}</div></div><div class="r ${p.kind==='income'?'pos':''}">${p.kind==='income'?'+':''}${yen(p.amount)}</div></button></div>${chgBtn('chg:'+i)}</div>`).join('')}</div>`;
+  if(dayTx.length)h+=`<div class="list" style="margin-top:8px">${dayTx.map(x=>x.adj?txnRow(x):`<div style="display:flex;align-items:stretch"><div style="flex:1;min-width:0">${txnRow(x)}</div>${chgBtn('txn:'+x.id)}</div>`).join('')}</div>`;
   if(!bills.length&&!dayTx.length)h+=`<div class="empty"><p>この日の記録・予定はありません</p></div>`;
   return h;
 }
@@ -1160,6 +1162,30 @@ function openBalAdd(id){
   openForm({title:'残高に追加',vals:{acc:first&&first.id,dir:'in',amount:'',memo:''},
     fields:v=>[{k:'acc',label:'口座',type:'select',options:accOpts()},{k:'dir',type:'seg',label:'種類',options:[['in','入金（増やす）'],['out','出金（減らす）']]},{k:'amount',label:'金額',type:'number',ph:'0'},{k:'memo',label:'メモ（任意）',type:'text',ph:'例：ATM入金'},{type:'info',html:'いまの残金に足し引きします。取引としては記録されないので、収支の集計には入りません。'}],
     save:v=>{const a=S.accounts.find(x=>x.id===v.acc);if(!a)return'口座を選んでください';const n=num(v.amount);if(!(n>0))return'金額を入力してください';addToBalance(a,v.dir==='out'?-n:n,v.memo)}});
+}
+/* カレンダーの「変更」：その日の支払いを、日付・金額ごと変えられる */
+function openPayChange(p){
+  if(!p)return;
+  const[kind,id]=String(p.act).split(':');
+  if(kind==='loan'){openLoan(id);return}
+  if(kind==='rec'){openRec(id);return}
+  if(kind!=='card'){openTxn(id);return}
+  const c=S.cards.find(z=>z.id===id);if(!c)return;
+  const inStmt=()=>S.txns.filter(x=>x.type==='expense'&&x.card===c.id&&(((x.bill||x.payOv)&&x.payDate)?x.payDate:stmtOf(c,x.date).pay)===p.date);
+  const list=inStmt();
+  openForm({title:c.name+' の支払いを変更',vals:{pay:p.date,amount:p.amount},
+    fields:()=>[{k:'pay',label:'引き落とし日',type:'date'},{k:'amount',label:'支払い額',type:'number',ph:'0'},{type:'info',html:'この支払い（'+list.length+'件）の引き落とし日と金額を変えます。<br>カードの締め日・支払日の設定を変えたいときは、資産タブのカードから編集してください。'}],
+    save:v=>{
+      if(!v.pay)return'引き落とし日を入れてください';
+      const n=num(v.amount);if(!(n>0))return'支払い額を入力してください';
+      const diff=n-p.amount;
+      if(diff!==0){
+        const b=list.find(x=>x.bill);
+        if(b){if(num(b.amount)+diff<=0)return'この金額にはできません。請求を削除するか、金額を上げてください';b.amount=num(b.amount)+diff}
+        else if(diff>0)S.txns.push({id:uid('t'),date:v.pay,payDate:v.pay,type:'expense',amount:diff,memo:c.name+' 支払い額（調整）',tags:[],cat:cardCatId()||otherCatId(),acc:null,card:c.id,man:true,bill:true,dateSet:true});
+        else return'購入記録から作られた支払いは、金額を下げられません。購入の記録を直してください'}
+      list.forEach(x=>{x.payDate=v.pay;if(x.bill){x.date=v.pay;x.dateSet=true}else x.payOv=true});
+    }});
 }
 function openCardBill(id){
   const c0=id&&S.cards.find(x=>x.id===id)||S.cards[0];
@@ -1819,6 +1845,7 @@ document.addEventListener('click',e=>{
   else if(a==='closech')closeForm();
   else if(a==='chopen'){closeForm();({acc:openAcc,card:openCard,cardbulk:openAssetBulk,loan:openLoan,rec:openRec})[arg]?({acc:openAcc,card:openCard,cardbulk:openAssetBulk,loan:openLoan,rec:openRec})[arg](null):openBudget()}
   else if(a==='newtxn'){closeForm();openTxn(null,arg);if(arg==='voice')focusVoice()}
+  else if(a==='chg')openPayChange(calBills[Number(arg)]);
   else if(a==='txn')openTxn(arg==='new'?null:arg);
   else if(a==='acc')openAcc(arg==='new'?null:arg);
   else if(a==='card')openCard(arg==='new'?null:arg);
