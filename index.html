@@ -258,7 +258,7 @@ function setBal(a,v){a.opening=num(v)-accBal(a,true);a.conf=num(v);a.confDate=to
 const nowMin=()=>typeof NOW_O==='number'?NOW_O:(()=>{const d=new Date();return d.getHours()*60+d.getMinutes()})();
 let NOW_O=null;
 function lastPayDay(m){
-  const ds=paymentsOf(m).filter(p=>p.kind!=='income'&&p.acc!==undefined).map(p=>p.date).sort();
+  const ds=paymentsOf(m).filter(p=>p.kind!=='income'&&!p.adj&&p.acc!==undefined).map(p=>p.date).sort();
   return ds.length?ds[ds.length-1]:dayStr(m,31);
 }
 const stlReady=m=>{const lp=lastPayDay(m),t=today();return t>lp||(t===lp&&nowMin()>=1439)};
@@ -997,6 +997,12 @@ function paymentsOf(m){
     else if(x.type==='loanpay')out.push({date:x.date,name:(S.loans.find(l=>l.id===x.loan)||{name:'ローン'}).name,sub:'',kind:'loan',amount:x.amount,done:x.date<=t,act:'txn:'+x.id,acc:x.acc});
     else if(x.type==='expense'&&!x.card)out.push({date:x.date,name:x.memo||catName(x.cat),sub:catName(x.cat)+' ・ '+payName(x),kind:(()=>{const an=(S.accounts.find(a=>a.id===x.acc)||{}).name;if(isFixedName(x.memo)||isFixedName(catName(x.cat)))return'fixed';if(isLoanName(an)||isLoanName(x.memo))return'loan';if(isCardName(an)||isCardName(x.memo))return'card';return x.src?'fixed':'other'})(),amount:x.amount,done:x.date<=t,act:'txn:'+x.id,acc:x.acc});
   });
+  /* 「残高に追加（入金・出金）」で入れた現金も、収入・支払いに入れる */
+  S.accounts.forEach(a=>(a.log||[]).forEach(l=>{
+    if(ymOf(l.date)!==m||!num(l.amt))return;
+    const inn=num(l.amt)>0;
+    out.push({date:l.date,name:l.memo||(inn?'残高に追加':'残高から出金'),sub:(a.name||'')+(inn?' に追加':' から出金'),kind:inn?'income':'other',side:false,adj:true,amount:Math.abs(num(l.amt)),done:l.date<=t,act:'acc:'+a.id,acc:a.id});
+  }));
   if(m>=cur){
     S.loans.forEach(l=>{
       if(!(num(l.monthly)>0&&l.payDay)||loanState(l).bal<=0)return;
