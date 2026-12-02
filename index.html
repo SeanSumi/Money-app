@@ -855,7 +855,9 @@ function homeV(){
   return h;
 }
 function adjRows(){const o=[];S.accounts.forEach(a=>(a.log||[]).forEach((l,i)=>o.push({adj:1,id:'adj'+a.id+'_'+i,date:l.date,type:'adjust',acc:a.id,delta:num(l.amt),amount:Math.abs(num(l.amt)),memo:l.memo||'',tags:[]})));return o}
+function planRows(ms){const o=[];ms.forEach(m=>paymentsOf(m).forEach((p,i)=>{if(p.kind!=='loan'||p.done||!String(p.act).startsWith('loan:'))return;o.push({plan:1,id:'plan'+m+'_'+i,date:p.date,type:'loanpay',loan:String(p.act).slice(5),acc:p.acc,amount:p.amount,memo:'',tags:[]})}));return o}
 function txnRow(x){
+  if(x.plan){const l=S.loans.find(z=>z.id===x.loan)||{name:'ローン'};return`<button class="li" data-a="loan:${x.loan}"><span class="ic">🏦</span><div class="l"><div class="t">${esc(l.name)} 返済</div><div class="s">${mdLabel(x.date)} ・ ${esc(payName(x))} ・ 毎月自動</div></div><div class="r">-${yen(x.amount).replace('-','')}<div class="s" style="color:var(--warn)">予定</div></div></button>`}
   if(x.adj){const a=S.accounts.find(z=>z.id===x.acc)||{name:'口座',icon:'🏧'};const up=x.delta>0;return`<button class="li" data-a="tab:assets"><span class="ic">${esc(a.icon||'🏧')}</span><div class="l"><div class="t">${esc(a.name)} ${up?'入金':'出金'}${x.memo?'（'+esc(x.memo)+'）':''}</div><div class="s">${mdLabel(x.date)} ・ 残高の${up?'追加':'引き出し'}</div></div><div class="r ${up?'pos':''}">${up?'+':'-'}${yen(x.amount).replace('-','')}</div></button>`}
   const sign=x.type==='income'?'+':'-',cls=x.type==='income'?'pos':'';
   const title=x.type==='loanpay'?((S.loans.find(l=>l.id===x.loan)||{name:'ローン'}).name+' 返済'):(x.memo||catName(x.cat));
@@ -930,7 +932,8 @@ function txnsV(){
   if(!allp&&!cf&&!tf&&!q){const T0=today(),fu=S.txns.filter(x=>x.date>T0&&ymOf(x.date)!==mon).sort((a,b)=>a.date<b.date?-1:1);
     if(fu.length)h+=`<div class="sec">これから（今日より先の日付の記録）</div><div class="list">${fu.slice(0,10).map(txnRow).join('')}</div>${fu.length>10?`<div class="note">ほか ${fu.length-10}件。「全期間」で見られます。</div>`:''}`}
   if(!allp)h+=`<div class="mnav"><button class="ib" data-a="mon:-1" aria-label="前の月">‹</button><b>${ymLabel(mon)}</b><button class="ib" data-a="mon:1" aria-label="次の月">›</button></div>`;
-  let list=S.txns.concat(tf?[]:adjRows()).filter(x=>(allp||ymOf(x.date)===mon)&&(!tf||(x.tags||[]).includes(tf))&&(!q||txnText(x).includes(q.toLowerCase().replace(/\s+/g,'')))&&(!cf||(cf==='income'?x.type==='income':cf==='loanpay'?x.type==='loanpay':cf==='adjust'?!!x.adj:(x.type==='expense'&&x.cat===cf))));
+  const cur0=ymOf(today()),pms=allp?[cur0,addM(cur0,1)]:(mon>=cur0?[mon]:[]);
+  let list=S.txns.concat(tf?[]:adjRows()).concat(tf?[]:planRows(pms)).filter(x=>(allp||ymOf(x.date)===mon)&&(!tf||(x.tags||[]).includes(tf))&&(!q||txnText(x).includes(q.toLowerCase().replace(/\s+/g,'')))&&(!cf||(cf==='income'?x.type==='income':cf==='loanpay'?(x.type==='loanpay'||(x.type==='expense'&&x.cat&&x.cat===loanCatId())):cf==='adjust'?!!x.adj:(x.type==='expense'&&x.cat===cf))));
   const sm=t=>list.filter(x=>x.type===t).reduce((a,x)=>a+x.amount,0);
   const ex=sm('expense'),inc=sm('income'),rep=sm('loanpay');
   const label=(cf?(cf==='income'?'収入':cf==='loanpay'?'ローン返済':cf==='adjust'?'🏧 残高の入出金':catIcon(cf)+' '+catName(cf)):'すべて')+(tf?' ＋ #'+tf:'')+'（'+(allp?'全期間':ymLabel(mon))+'）';
