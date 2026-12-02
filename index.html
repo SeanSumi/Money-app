@@ -713,14 +713,23 @@ function trendChart(rows,k,color,label){
   const pts=rows.map((r,i)=>`<circle cx="${X(i).toFixed(1)}" cy="${Y(r[k]).toFixed(1)}" r="4" fill="${color}"/><text x="${X(i).toFixed(1)}" y="${(Y(r[k])-8).toFixed(1)}" font-size="10" text-anchor="${i===0?'start':i===rows.length-1?'end':'middle'}" fill="var(--ink)">${shortYen(r[k])}</text><text x="${X(i).toFixed(1)}" y="${H-7}" font-size="10" text-anchor="${i===0?'start':i===rows.length-1?'end':'middle'}" fill="var(--mute)">${Number(r.ym.slice(5))}月</text>`).join('');
   return`<div style="font-weight:700;padding:0 2px 4px"><span style="color:${color}">●</span> ${label}</div><svg viewBox="0 0 ${W} ${H}" style="width:100%;display:block" role="img" aria-label="${label}の推移">${g}<path d="${path}" fill="none" stroke="${color}" stroke-width="2.4" stroke-linejoin="round"/>${pts}</svg>`;
 }
+const pctOf=r=>r.income>0?Math.round((r.income-r.exp)/r.income*100):null;
+const pctTxt=r=>{const q=pctOf(r);return q===null?'―':(q>0?'＋':q<0?'−':'')+Math.abs(q)+'%'};
+function trendMix(rows){
+  const W=340,H=190,pl=10,pr=10,pt=34,pb=26,mx=Math.max(...rows.flatMap(r=>[r.income,r.exp]),1),bw=Math.min(34,(W-pl-pr)/rows.length/2.6);
+  const cw=(W-pl-pr)/rows.length,Y=v=>pt+(H-pt-pb)*(1-v/mx),base=H-pb;
+  const g=[0,.5,1].map(f=>`<line x1="${pl}" x2="${W-pr}" y1="${Y(mx*f).toFixed(1)}" y2="${Y(mx*f).toFixed(1)}" stroke="var(--line,#e5e7eb)" stroke-width="1"/>`).join('');
+  const bars=rows.map((r,i)=>{const cx=pl+cw*(i+.5),q=pctOf(r),col=q===null?'var(--mute)':q<0?'#dc2626':'#16a34a';
+    return`<rect x="${(cx-bw-1).toFixed(1)}" y="${Y(r.income).toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(0,base-Y(r.income)).toFixed(1)}" rx="3" fill="#16a34a"/><rect x="${(cx+1).toFixed(1)}" y="${Y(r.exp).toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(0,base-Y(r.exp)).toFixed(1)}" rx="3" fill="var(--acc)"/><text x="${cx.toFixed(1)}" y="15" font-size="14" font-weight="700" text-anchor="middle" fill="${col}">${pctTxt(r)}</text><text x="${cx.toFixed(1)}" y="${H-8}" font-size="11" text-anchor="middle" fill="var(--mute)">${Number(r.ym.slice(5))}月</text>`}).join('');
+  return`<div style="font-weight:700;padding:0 2px 4px">収支（収入に対する＋−％）　<span style="color:#16a34a">●</span> 収入　<span style="color:var(--acc)">●</span> 支出</div><svg viewBox="0 0 ${W} ${H}" style="width:100%;display:block" role="img" aria-label="毎月の収入と支出、収支の割合">${g}${bars}</svg>`;
+}
 function trendV(){
   if(!S.accounts.length)return onboarding();
   const rows=trendRows(3),cur=rows[rows.length-1];
   let h=head('毎月の収入と支出')+`<button class="btn" data-a="tab:pay" style="margin-bottom:10px">‹ 収支に戻る</button>
-  <div class="list" style="padding:10px 12px">${trendChart(rows,'income','#16a34a','収入')}</div>
-  <div class="list" style="padding:10px 12px;margin-top:12px">${trendChart(rows,'exp','var(--acc)','支出')}</div>
-  <div class="list" style="margin-top:12px">${[...rows].reverse().map(r=>`<button class="li" data-a="trendm:${r.ym}" style="display:block;width:100%"><div style="display:flex;justify-content:space-between"><span>${ymLabel(r.ym)}${r.ym===cur.ym?'（今月・予定込み）':''}</span><b class="${r.diff<0?'neg':'pos'}">${r.diff<0?'−':'＋'}${yen(Math.abs(r.diff))}</b></div><div class="s" style="display:flex;gap:14px;color:var(--mute);font-size:12px"><span>収入 ${yen(r.income)}${r.side?'（うち副業 '+yen(r.side)+'）':''}</span><span>支出 ${yen(r.exp)}</span></div></button>`).join('')}</div>
-  <div class="note">収支タブと同じ数字です。カードの買い物は引き落とし日の月に入ります。今月は、これから入る予定の収入と支払いも含みます。月を押すと、その月の収支を開きます。</div>`;
+  <div class="list" style="padding:10px 12px">${trendMix(rows)}</div>
+  <div class="list" style="margin-top:12px">${[...rows].reverse().map(r=>`<button class="li" data-a="trendm:${r.ym}" style="display:block;width:100%"><div style="display:flex;justify-content:space-between"><span>${ymLabel(r.ym)}${r.ym===cur.ym?'（今月・予定込み）':''}</span><b class="${r.diff<0?'neg':'pos'}">${r.diff<0?'−':'＋'}${yen(Math.abs(r.diff))}（${pctTxt(r)}）</b>;color:var(--mute);font-size:12px"><span>収入 ${yen(r.income)}${r.side?'（うち副業 '+yen(r.side)+'）':''}</span><span>支出 ${yen(r.exp)}</span></div></button>`).join('')}</div>
+  <div class="note">％は、（収入−支出）÷収入です。プラスなら貯まった割合、マイナスなら収入を超えて使った割合です。収支タブと同じ数字です。カードの買い物は引き落とし日の月に入ります。今月は、これから入る予定の収入と支払いも含みます。月を押すと、その月の収支を開きます。</div>`;
   return h;
 }
 function nwV(){
