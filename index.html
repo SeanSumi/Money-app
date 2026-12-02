@@ -563,7 +563,8 @@ function calV(){
   if(!calDay||ymOf(calDay)!==mon)calDay=ymOf(t)===mon?t:mon+'-01';
   const first=new Date(Number(mon.slice(0,4)),Number(mon.slice(5,7))-1,1),last=new Date(Number(mon.slice(0,4)),Number(mon.slice(5,7)),0).getDate();
   const monExp=S.txns.filter(x=>ymOf(x.date)===mon&&x.type==='expense').reduce((a,x)=>a+x.amount,0);
-  let h=head('カレンダー',ymLabel(mon))+`<div class="mnav"><button class="ib" data-a="mon:-1" aria-label="前の月">‹</button><b>${ymLabel(mon)}</b><button class="ib" data-a="mon:1" aria-label="次の月">›</button></div><div class="list"><div class="li"><span class="mute">この月の支出</span><b>${yen(monExp)}</b></div></div>`;
+  const fixPlan=pays.filter(p=>p.kind==='fixed'&&!p.done).reduce((a,p)=>a+p.amount,0);
+  let h=head('カレンダー',ymLabel(mon))+`<div class="mnav"><button class="ib" data-a="mon:-1" aria-label="前の月">‹</button><b>${ymLabel(mon)}</b><button class="ib" data-a="mon:1" aria-label="次の月">›</button></div><div class="list"><div class="li"><span class="mute">この月の支出（記録済み）</span><b>${yen(monExp)}</b></div>${fixPlan?`<div class="li"><span class="mute">📌 固定費の予定（これから）</span><b>${yen(fixPlan)}</b></div><div class="li"><span class="mute">合計（固定費の予定を含む）</span><b>${yen(monExp+fixPlan)}</b></div>`:''}</div>`;
   h+='<div class="cal">'+['日','月','火','水','木','金','土'].map(w=>`<div class="wd">${w}</div>`).join('');
   for(let i=0;i<first.getDay();i++)h+='<button class="out" tabindex="-1"></button>';
   for(let d=1;d<=last;d++){
