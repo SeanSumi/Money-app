@@ -789,6 +789,19 @@ function achartV(){
   h+=`<div class="list" style="padding:6px 0;margin-top:12px">${pieSvg(rows,total,apie==='asset'?'資産合計':'ローン残高')}</div><div class="sec">${apie==='asset'?'口座・現金':'ローン'}別</div><div class="list">${rows.map(w=>`<div class="li"><span class="ic"><i style="display:inline-block;width:10px;height:10px;border-radius:5px;background:${w.color}"></i></span><div class="l"><div class="t">${esc(w.icon)} ${esc(w.name)}</div><div class="s">${Math.round(w.amt/total*100)}%${w.sub?' ・ '+esc(w.sub):''}</div></div><div class="r">${yen(w.amt)}</div></div>`).join('')}</div>`;
   return h;
 }
+function cardCmpV(){
+  const cur=ymOf(today()),ms=[];for(let i=5;i>=0;i--)ms.push(addM(mon,-i));
+  const cs=S.cards.map((c,i)=>({c,col:PIEC[i%PIEC.length],v:ms.map(m=>paymentsOf(m).filter(p=>p.kind==='card'&&p.act==='card:'+c.id).reduce((a,p)=>a+p.amount,0))}));
+  let h=head('カード比較',ymLabel(mon))+`<button class="btn" data-a="tab:txns" style="margin-bottom:10px">‹ 取引に戻る</button><div class="mnav"><button class="ib" data-a="mon:-1" aria-label="前の月">‹</button><b>${ymLabel(mon)}</b><button class="ib" data-a="mon:1" aria-label="次の月">›</button></div>`;
+  if(!cs.length)return h+`<div class="empty"><p>カードが登録されていません</p></div>`;
+  const mx=Math.max(1,...cs.flatMap(x=>x.v)),W=340,H=210,pl=6,pr=6,pt=14,pb=24,cw=(W-pl-pr)/ms.length,bw=Math.min(18,cw*.8/cs.length);
+  const bars=ms.map((m,i)=>{const on=m===mon,x0=pl+cw*i+(cw-bw*cs.length)/2;
+    return`<g data-a="cmpm:${m}" style="cursor:pointer">${on?`<rect x="${(pl+cw*i+1).toFixed(1)}" y="2" width="${(cw-2).toFixed(1)}" height="${H-4}" rx="8" fill="var(--acc)" opacity=".09"/>`:''}<rect x="${(pl+cw*i).toFixed(1)}" y="0" width="${cw.toFixed(1)}" height="${H}" fill="transparent"/>${cs.map((x,j)=>{const hh=(H-pt-pb)*x.v[i]/mx;return`<rect x="${(x0+bw*j).toFixed(1)}" y="${(H-pb-hh).toFixed(1)}" width="${(bw-2).toFixed(1)}" height="${hh.toFixed(1)}" rx="3" fill="${x.col}"/>`}).join('')}<text x="${(pl+cw*(i+.5)).toFixed(1)}" y="${H-7}" font-size="11" text-anchor="middle" fill="${on?'var(--ink)':'var(--mute)'}" font-weight="${on?700:400}">${Number(m.slice(5))}月</text></g>`}).join('');
+  h+=`<div class="list" style="padding:12px 10px"><svg viewBox="0 0 ${W} ${H}" style="width:100%;display:block" role="img" aria-label="カード別の毎月の支払い額"><line x1="${pl}" x2="${W-pr}" y1="${H-pb}" y2="${H-pb}" stroke="var(--mute)"/>${bars}</svg><div style="display:flex;flex-wrap:wrap;gap:6px 14px;justify-content:center;font-size:12px;color:var(--mute);padding-top:6px">${cs.map(x=>`<span><span style="color:${x.col}">■</span> ${esc(x.c.name)}</span>`).join('')}</div></div>`;
+  const k=ms.length-1,tot=cs.reduce((a,x)=>a+x.v[k],0),pt0=cs.reduce((a,x)=>a+x.v[k-1],0);
+  h+=`<div class="sec">${ymLabel(mon)}の引き落とし（前の月との差）</div><div class="list">${cs.map(x=>{const d=x.v[k]-x.v[k-1];return`<div class="li"><span class="ic"><i style="display:inline-block;width:10px;height:10px;border-radius:3px;background:${x.col}"></i></span><div class="l"><div class="t">${esc(x.c.name)}</div><div class="s">前の月 ${yen(x.v[k-1])}${d?` ・ <span class="${d>0?'neg':'pos'}">${d>0?'＋':'−'}${yen(Math.abs(d))}</span>`:''}</div></div><div class="r">${yen(x.v[k])}</div></div>`}).join('')}<div class="li" style="border-top:2px solid var(--line)"><span><b>合計</b></span><b>${yen(tot)}</b></div></div><div class="note">カードの買い物は、引き落とし日の月に入れて数えます。今月以降は予定を含みます。グラフの月を押すと、その月に切り替わります。</div>`;
+  return h;
+}
 function chartV(){
   const cur=catTotals(mon),prv=catTotals(addM(mon,-1));
   let rows=Object.keys(cur).map(id=>({id,name:catName(id),icon:catIcon(id),amt:cur[id],prev:prv[id]||0})).sort((a,b)=>b.amt-a.amt);
@@ -807,7 +820,7 @@ function render(){
   ensureCats();
   document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('on',b.dataset.t===tab));
   $('#fab').style.display='';
-  $('#view').innerHTML=deco(({home:homeV,txns:txnsV,pay:payV,budget:budgetV,assets:assetsV,settings:settingsV,chart:chartV,cal:calV,achart:achartV,nw:nwV,dups:dupsV,trend:trendV})[tab]());
+  $('#view').innerHTML=deco(({home:homeV,txns:txnsV,pay:payV,budget:budgetV,assets:assetsV,settings:settingsV,chart:chartV,cardcmp:cardCmpV,cal:calV,achart:achartV,nw:nwV,dups:dupsV,trend:trendV})[tab]());
 }
 const offBar=()=>navigator.onLine===false?`<div class="note" style="margin:0 0 10px">📴 オフラインです。入力・編集・確認はそのまま使えます（保存はこのiPhoneの中）。写真の読み取りだけは電波が必要です。</div>`:'';
 const head=(t,sub)=>offBar()+`<div class="title"><h1>${t}</h1><div class="rt"><small>${sub||''}</small>${tab==='settings'?'':'<button class="gear" data-a="tab:settings" aria-label="設定">⚙︎</button>'}</div></div>`;
@@ -928,7 +941,7 @@ function txnsV(){
   h+=`<div class="chiprow">${S.accounts.map(a=>`<button style="background:var(--card);color:var(--ink)" data-a="tab:assets">${esc(a.icon||'🏧')} ${esc(a.name)} ${yen(shownBal(a))}</button>`).join('')}</div>`;
   h+=`<div class="list"><div class="f"><span>🔍</span><input type="search" enterkeyhint="search" data-q="1" value="${esc(q)}" placeholder="メモ・カテゴリ・タグ・金額で検索" aria-label="検索"></div></div>`;
   h+=`<div class="seg sc"><button data-a="allp:0" class="${allp?'':'on'}">月ごと</button><button data-a="allp:1" class="${allp?'on':''}">全期間</button><button data-a="srt:date" class="${srt==='date'?'on':''}">日付順</button><button data-a="srt:big" class="${srt==='big'?'on':''}">金額が大きい順</button><button data-a="srt:small" class="${srt==='small'?'on':''}">金額が小さい順</button></div>`;
-  h+=`<button class="btn" data-a="tab:chart" style="margin:0 0 10px">🥧 月ごとの比較（円グラフ）</button>`;
+  h+=`<div style="display:flex;gap:8px;margin:0 0 10px"><button class="btn" data-a="tab:chart" style="margin:0;flex:1">🥧 月ごとの比較（円グラフ）</button><button class="btn" data-a="tab:cardcmp" style="margin:0;flex:1">💳 カード別の比較</button></div>`;
   if(!allp&&!cf&&!tf&&!q){const T0=today(),fu=S.txns.filter(x=>x.date>T0&&ymOf(x.date)!==mon).sort((a,b)=>a.date<b.date?-1:1);
     if(fu.length)h+=`<div class="sec">これから（今日より先の日付の記録）</div><div class="list">${fu.slice(0,10).map(txnRow).join('')}</div>${fu.length>10?`<div class="note">ほか ${fu.length-10}件。「全期間」で見られます。</div>`:''}`}
   if(!allp)h+=`<div class="mnav"><button class="ib" data-a="mon:-1" aria-label="前の月">‹</button><b>${ymLabel(mon)}</b><button class="ib" data-a="mon:1" aria-label="次の月">›</button></div>`;
@@ -1932,6 +1945,7 @@ document.addEventListener('click',e=>{
   else if(a==='apie'){apie=arg;render()}
   else if(a==='baladd'){openBalAdd()}
   else if(a.startsWith('trendm:')){mon=a.slice(7);tab='pay';render()}
+  else if(a.startsWith('cmpm:')){mon=a.slice(5);render()}
   else if(a==='stl'){settle();save();render()}
   else if(a.startsWith('dupdel:')){const id=a.slice(7);if(dupArm!==id){dupArm=id;render();return}dupArm='';S.txns=S.txns.filter(x=>x.id!==id);save();render()}
   else if(a==='dupall'){if(dupArm!=='all'){dupArm='all';render();return}dupArm='';const del=new Set();findDups().forEach(g=>g.slice(1).forEach(x=>del.add(x.id)));S.txns=S.txns.filter(x=>!del.has(x.id));save();render()}
