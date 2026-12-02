@@ -931,10 +931,14 @@ function budgetV(){
 }
 let abkText='',abkMsg='',histQ='';
 function logInput(text){const x=String(text||'').trim();if(!x)return;S.hist=S.hist||[];S.hist.unshift({t:Date.now(),x});S.hist=S.hist.slice(0,300)}
+let secOpen={};
+function secBox(key,title,sum,body){return`<details data-sec="${key}"${secOpen[key]?' open':''} style="margin-top:14px"><summary style="cursor:pointer;list-style:none;display:flex;justify-content:space-between;align-items:center;padding:10px 4px;font-weight:700"><span>${title}</span><span class="s" style="font-weight:400;opacity:.7">${sum} ▾</span></summary>${body}</details>`}
+const monthGroups=(rows,key,line,tot)=>{const g={};rows.forEach(r=>{const m=ymOf(key(r));(g[m]=g[m]||[]).push(r)});return Object.keys(g).sort().reverse().map(m=>`<div class="dh" style="margin:10px 4px 4px;display:flex;justify-content:space-between"><b>${ymLabel(m)}</b><span class="s">${tot(g[m])}</span></div><div class="list">${g[m].map(line).join('')}</div>`).join('')};
 function histCard(){
   const h=(S.hist||[]),k=histQ.toLowerCase().replace(/\s+/g,''),L=h.filter(r=>!k||r.x.toLowerCase().replace(/\s+/g,'').includes(k)).slice(0,30);
   const d=t=>{const D=new Date(t);return (D.getMonth()+1)+'/'+D.getDate()};
-  return`<div class="sec">🕘 入力した履歴</div><div class="list"><div class="f"><span>🔍</span><input type="search" enterkeyhint="search" data-hq="1" value="${esc(histQ)}" placeholder="入力した文章で検索" aria-label="履歴を検索"></div>${L.length?L.map((r,i)=>`<button class="li" data-a="hist:${h.indexOf(r)}"><div class="l"><div class="t" style="white-space:pre-wrap">${esc(r.x)}</div><div class="s">${d(r.t)}　タップで入力欄に戻す</div></div></button>`).join(''):`<div class="li"><span class="mute">${h.length?'一致する履歴はありません':'まだ履歴がありません'}</span></div>`}</div>`;
+  const body=`<div class="list"><div class="f"><span>🔍</span><input type="search" enterkeyhint="search" data-hq="1" value="${esc(histQ)}" placeholder="入力した文章で検索" aria-label="履歴を検索"></div>${L.length?L.map(r=>`<button class="li" data-a="hist:${h.indexOf(r)}"><div class="l"><div class="t" style="white-space:pre-wrap">${esc(r.x)}</div><div class="s">${d(r.t)}　タップで入力欄に戻す</div></div></button>`).join(''):`<div class="li"><span class="mute">${h.length?'一致する履歴はありません':'まだ履歴がありません'}</span></div>`}</div>`;
+  return secBox('hist','🕘 入力履歴',h.length+'件',body);
 }
 function nameChips(tgt){
   const L=[...S.cards.map(c=>['💳',c.name]),...S.accounts.map(a=>['🏧',a.name]),...S.loans.map(l=>['🏦',l.name])];
@@ -964,15 +968,18 @@ function depositsOf(){
   return out.sort((a,b)=>a.date<b.date?1:a.date>b.date?-1:0);
 }
 function depositsCard(){
-  const t=today(),rows=depositsOf().filter(r=>r.date<=t).slice(0,20);
+  const t=today(),rows=depositsOf().filter(r=>r.date<=t).slice(0,60);
   if(!rows.length)return'';
-  return`<div class="sec">銀行への入金・追加の記録</div><div class="list">${rows.map(r=>{const a=S.accounts.find(x=>x.id===r.acc)||{name:'口座'};return`<div class="li"><span class="ic">${r.kind==='income'?'💰':'👛'}</span><div class="l"><div class="t">${esc(r.label)}</div><div class="s">${mdLabel(r.date)} ・ ${esc(a.name)}</div></div><div class="r ${r.amt>0?'pos':''}">${r.amt>0?'+':'−'}${yen(Math.abs(r.amt))}</div></div>`}).join('')}</div>`;
+  const line=r=>{const a=S.accounts.find(x=>x.id===r.acc)||{name:'口座'};return`<div class="li"><span class="ic">${r.kind==='income'?'💰':'👛'}</span><div class="l"><div class="t">${esc(r.label)}</div><div class="s">${mdLabel(r.date)} ・ ${esc(a.name)}</div></div><div class="r ${r.amt>0?'pos':''}">${r.amt>0?'+':'−'}${yen(Math.abs(r.amt))}</div></div>`};
+  const tot=L=>{const i=L.filter(r=>r.amt>0).reduce((x,r)=>x+r.amt,0),o=L.filter(r=>r.amt<0).reduce((x,r)=>x-r.amt,0);return'入金 '+yen(i)+(o?' ／ 出金 '+yen(o):'')};
+  return secBox('dep','🏧 銀行への入金・追加の履歴',rows.length+'件',monthGroups(rows,r=>r.date,line,tot));
 }
 function settledCard(){
-  const t=today(),d=new Date(t);d.setUTCDate(d.getUTCDate()-31);const cut=d.toISOString().slice(0,10),cur=ymOf(t);
-  const rows=[...paymentsOf(addM(cur,-1)),...paymentsOf(cur)].filter(p=>p.done&&p.date>=cut&&p.date<=t&&p.acc&&(p.kind==='card'||p.kind==='loan'||p.kind==='fixed')).sort((a,b)=>a.date<b.date?1:-1);
+  const t=today(),d=new Date(t);d.setUTCDate(d.getUTCDate()-92);const cut=d.toISOString().slice(0,10),cur=ymOf(t);
+  const rows=[addM(cur,-3),addM(cur,-2),addM(cur,-1),cur].flatMap(m=>paymentsOf(m)).filter(p=>p.done&&p.date>=cut&&p.date<=t&&p.acc&&!p.adj&&(p.kind==='card'||p.kind==='loan'||p.kind==='fixed')).sort((a,b)=>a.date<b.date?1:-1);
   if(!rows.length)return'';
-  return`<div class="sec">引き落とし済み（直近1か月・残高に反映済み）</div><div class="list">${rows.map(p=>{const a=S.accounts.find(x=>x.id===p.acc)||{name:'口座'};return`<div class="li"><span class="ic">${KICON[p.kind]}</span><div class="l"><div class="t">${esc(p.name)}</div><div class="s">${mdLabel(p.date)} ・ ${esc(a.name)}から</div></div><div class="r">−${yen(p.amount)}</div></div>`}).join('')}</div>`;
+  const line=p=>{const a=S.accounts.find(x=>x.id===p.acc)||{name:'口座'};return`<div class="li"><span class="ic">${KICON[p.kind]}</span><div class="l"><div class="t">${esc(p.name)}</div><div class="s">${mdLabel(p.date)} ・ ${esc(a.name)}から</div></div><div class="r">−${yen(p.amount)}</div></div>`};
+  return secBox('stl','💳 引き落とし履歴（直近3か月）',rows.length+'件',monthGroups(rows,p=>p.date,line,L=>'合計 '+yen(L.reduce((x,p)=>x+p.amount,0))));
 }
 function assetsV(){
   if(!S.accounts.length)return head('資産')+quickBox()+'<div class="note">口座の行（例：三井住友銀行 50万円）を書くと、口座が作られます。カードやローンは、口座と一緒に書いてください。</div>';
@@ -980,15 +987,15 @@ function assetsV(){
   let h=head('資産',yen(T.net))+`<button class="btn" data-a="tab:achart" style="margin-bottom:10px;width:100%">🥧 資産の円グラフを見る</button><button class="btn" data-a="tab:nw" style="margin-bottom:10px;width:100%">📈 月末の純資産の推移を見る</button>`+quickBox();
   h+=stlCard();
   h+=`<div class="sec">口座・現金<button data-a="acc:new">追加</button></div><div class="list">${S.accounts.map(a=>`<button class="li" data-a="acc:${a.id}"><span class="ic">${esc(a.icon||'🏧')}</span><div class="l"><div class="t">${esc(a.name)}${a.main?' <span class="s">（メイン）</span>':''}</div></div><div class="r">${yen(shownBal(a))}${pendOf(a)?`<div class="s">月末に反映 ${pendOf(a)<0?'−':'＋'}${yen(Math.abs(pendOf(a)))}</div>`:''}</div></button>`).join('')}</div><button class="btn" data-a="baladd" style="margin-top:10px;width:100%">＋ 残高に追加（入金・出金）</button>`;
-  h+=settledCard();
-  h+=depositsCard();
   h+=`<div class="sec">クレジットカード<span><button data-a="cardbill">＋ 支払い額</button> <button data-a="cardfix">＋ カード払いの固定費</button> <button data-a="card:new">追加</button></span></div>`;
   h+=S.cards.length?`<div class="list">${S.cards.map(c=>{const i=cardInfo(c),cy=cardCycle(c);return`<button class="li" data-a="card:${c.id}"><span class="ic">${esc(c.icon||'💳')}</span><div class="l"><div class="t">${esc(c.name)}</div><div class="s">${cardRule(c)}</div><div class="s">次の締め日 ${mdLabel(cy.closeDate)}（${cy.days>0?'あと'+cy.days+'日':'今日'}）・今回の利用 ${yen(cy.use)}</div><div class="s">${i.next?'次回の引き落とし '+mdLabel(i.next.pay)+' '+yen(i.next.total):'引き落とし予定なし'}</div></div><div class="r">${yen(i.unpaid)}<div class="s">未払い</div></div></button>`}).join('')}</div>`:`<div class="note">カードを追加すると、締め日・引き落とし日に合わせて未払い額を自動計算します。</div>`;
   {const fx=S.recs.filter(r=>!r.card).sort((a,b)=>num(a.day)-num(b.day));
   h+=`<div class="sec">固定費（毎月一定・口座から）<button data-a="fixadd">追加</button></div>`;
-  h+=fx.length?`<div class="list">${fx.map(r=>{const an=(S.accounts.find(a=>a.id===r.acc)||{}).name;return`<button class="li" data-a="rec:${r.id}"><span class="ic">${r.type==='income'?'💰':catIcon(r.cat)}</span><div class="l"><div class="t">${esc(r.name)}</div><div class="s">毎月${r.day}日 ・ ${an?esc(an):'口座未設定'}${r.type==='income'?' ・ 収入':''}</div></div><div class="r ${r.type==='income'?'pos':''}">${r.type==='income'?'+':'-'}${yen(r.amount).replace('-','')}</div></button>`}).join('')}</div><div class="note">毎月その日（休日は前の平日）に自動で記録されます</div>`:`<div class="empty"><p>家賃・維持費・サブスクなど、毎月の額が決まっているものを登録できます</p></div>`;}
+  h+=fx.length?`<div class="list">${fx.map(r=>{const an=(S.accounts.find(a=>a.id===r.acc)||{}).name;return`<div class="li" style="gap:6px"><button data-a="rec:${r.id}" style="all:unset;flex:1;min-width:0;display:flex;align-items:center;gap:10px;cursor:pointer"><span class="ic">${r.type==='income'?'💰':catIcon(r.cat)}</span><div class="l"><div class="t">${esc(r.name)}</div><div class="s">毎月${r.day}日 ・ ${an?esc(an):'口座未設定'}${r.type==='income'?' ・ 収入':''}</div></div></button><span class="r" style="display:flex;align-items:center;gap:2px"><input type="number" inputmode="numeric" data-fixamt="${r.id}" value="${num(r.amount)}" aria-label="${esc(r.name)}の金額" style="width:92px;text-align:right;border:1px solid #cfd8e6;border-radius:8px;padding:6px 8px;font:inherit;background:transparent;color:inherit"><span class="s">円</span></span></div>`}).join('')}</div><div class="note">金額は直接入力できます。来月以降の記録から反映されます。毎月その日（休日は前の平日）に自動で記録されます</div>`:`<div class="empty"><p>家賃・維持費・サブスクなど、毎月の額が決まっているものを登録できます</p></div>`;}
   h+=`<div class="sec">ローン<button data-a="loan:new">追加</button></div>`;
   h+=S.loans.length?`<div class="list">${S.loans.map(l=>{const st=loanState(l),p=loanProj(l,st.bal);const sub=p?(p.done?'完済済み 🎉':p.never?'返済額が利息以下です':'完済見込み '+ymLabel(p.end)+'ごろ'):'月々の返済額を設定すると完済日を計算します';return`<button class="li" data-a="loan:${l.id}"><span class="ic">${esc(l.icon||'🏦')}</span><div class="l"><div class="t">${esc(l.name)}</div><div class="s">${esc(sub)}</div></div><div class="r">${yen(st.bal)}</div></button>`}).join('')}</div>`:`<div class="note">ローンを追加すると、返済のたびに元金と利息を分けて残高を減らします。</div>`;
+  h+=depositsCard();
+  h+=settledCard();
   h+=histCard();
   return h;
 }
@@ -1897,6 +1904,10 @@ document.addEventListener('click',e=>{
     const txt=JSON.stringify(S);
     try{navigator.clipboard.writeText(txt).then(()=>{try{localStorage.setItem('money-lastbackup',String(Date.now()))}catch(e){}$('#msg').textContent='コピーしました。メモアプリなどに貼り付けて保管できます。'},()=>{$('#msg').textContent='コピーできませんでした'})}catch(err){$('#msg').textContent='コピーできませんでした'}}
 });
+document.addEventListener('toggle',e=>{const d=e.target;if(d&&d.dataset&&d.dataset.sec)secOpen[d.dataset.sec]=d.open},true);
+document.addEventListener('change',e=>{const el=e.target;if(!el||!el.dataset||el.dataset.fixamt==null)return;
+  const r=S.recs.find(x=>x.id===el.dataset.fixamt);if(!r)return;const v=num(el.value);if(!(v>0)){el.value=num(r.amount);return}
+  r.amount=v;const t=today();S.txns.forEach(x=>{if(x.src===r.id&&!x.man&&x.date>t)x.amount=v});save();render()});
 document.addEventListener('input',e=>{
   const el=e.target;
   if(el.dataset.abk!=null){abkText=el.value;const pe=$('#abkprev');if(pe){const it=parseAssetText(abkText);pe.innerHTML=deco(it.length?it.map(describeAsset).join('<br>'):'書くと、ここに読み取り結果が出ます（銀行・ローン・カード・固定費）')}return}
