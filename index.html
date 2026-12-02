@@ -789,17 +789,22 @@ function achartV(){
   h+=`<div class="list" style="padding:6px 0;margin-top:12px">${pieSvg(rows,total,apie==='asset'?'資産合計':'ローン残高')}</div><div class="sec">${apie==='asset'?'口座・現金':'ローン'}別</div><div class="list">${rows.map(w=>`<div class="li"><span class="ic"><i style="display:inline-block;width:10px;height:10px;border-radius:5px;background:${w.color}"></i></span><div class="l"><div class="t">${esc(w.icon)} ${esc(w.name)}</div><div class="s">${Math.round(w.amt/total*100)}%${w.sub?' ・ '+esc(w.sub):''}</div></div><div class="r">${yen(w.amt)}</div></div>`).join('')}</div>`;
   return h;
 }
+let cmpOff={};
 function cardCmpV(){
-  const cur=ymOf(today()),ms=[];for(let i=5;i>=0;i--)ms.push(addM(mon,-i));
-  const cs=S.cards.map((c,i)=>({c,col:PIEC[i%PIEC.length],v:ms.map(m=>paymentsOf(m).filter(p=>p.kind==='card'&&p.act==='card:'+c.id).reduce((a,p)=>a+p.amount,0))}));
+  const ms=[];for(let i=5;i>=0;i--)ms.push(addM(mon,-i));
+  const cs=S.cards.map((c,i)=>({c,col:PIEC[i%PIEC.length],on:!cmpOff[c.id],v:ms.map(m=>paymentsOf(m).filter(p=>p.kind==='card'&&p.act==='card:'+c.id).reduce((a,p)=>a+p.amount,0))}));
   let h=head('カード比較',ymLabel(mon))+`<button class="btn" data-a="tab:txns" style="margin-bottom:10px">‹ 取引に戻る</button><div class="mnav"><button class="ib" data-a="mon:-1" aria-label="前の月">‹</button><b>${ymLabel(mon)}</b><button class="ib" data-a="mon:1" aria-label="次の月">›</button></div>`;
   if(!cs.length)return h+`<div class="empty"><p>カードが登録されていません</p></div>`;
-  const mx=Math.max(1,...cs.flatMap(x=>x.v)),W=340,H=210,pl=6,pr=6,pt=14,pb=24,cw=(W-pl-pr)/ms.length,bw=Math.min(18,cw*.8/cs.length);
-  const bars=ms.map((m,i)=>{const on=m===mon,x0=pl+cw*i+(cw-bw*cs.length)/2;
-    return`<g data-a="cmpm:${m}" style="cursor:pointer">${on?`<rect x="${(pl+cw*i+1).toFixed(1)}" y="2" width="${(cw-2).toFixed(1)}" height="${H-4}" rx="8" fill="var(--acc)" opacity=".09"/>`:''}<rect x="${(pl+cw*i).toFixed(1)}" y="0" width="${cw.toFixed(1)}" height="${H}" fill="transparent"/>${cs.map((x,j)=>{const hh=(H-pt-pb)*x.v[i]/mx;return`<rect x="${(x0+bw*j).toFixed(1)}" y="${(H-pb-hh).toFixed(1)}" width="${(bw-2).toFixed(1)}" height="${hh.toFixed(1)}" rx="3" fill="${x.col}"/>`}).join('')}<text x="${(pl+cw*(i+.5)).toFixed(1)}" y="${H-7}" font-size="11" text-anchor="middle" fill="${on?'var(--ink)':'var(--mute)'}" font-weight="${on?700:400}">${Number(m.slice(5))}月</text></g>`}).join('');
-  h+=`<div class="list" style="padding:12px 10px"><svg viewBox="0 0 ${W} ${H}" style="width:100%;display:block" role="img" aria-label="カード別の毎月の支払い額"><line x1="${pl}" x2="${W-pr}" y1="${H-pb}" y2="${H-pb}" stroke="var(--mute)"/>${bars}</svg><div style="display:flex;flex-wrap:wrap;gap:6px 14px;justify-content:center;font-size:12px;color:var(--mute);padding-top:6px">${cs.map(x=>`<span><span style="color:${x.col}">■</span> ${esc(x.c.name)}</span>`).join('')}</div></div>`;
-  const k=ms.length-1,tot=cs.reduce((a,x)=>a+x.v[k],0),pt0=cs.reduce((a,x)=>a+x.v[k-1],0);
-  h+=`<div class="sec">${ymLabel(mon)}の引き落とし（前の月との差）</div><div class="list">${cs.map(x=>{const d=x.v[k]-x.v[k-1];return`<div class="li"><span class="ic"><i style="display:inline-block;width:10px;height:10px;border-radius:3px;background:${x.col}"></i></span><div class="l"><div class="t">${esc(x.c.name)}</div><div class="s">前の月 ${yen(x.v[k-1])}${d?` ・ <span class="${d>0?'neg':'pos'}">${d>0?'＋':'−'}${yen(Math.abs(d))}</span>`:''}</div></div><div class="r">${yen(x.v[k])}</div></div>`}).join('')}<div class="li" style="border-top:2px solid var(--line)"><span><b>合計</b></span><b>${yen(tot)}</b></div></div><div class="note">カードの買い物は、引き落とし日の月に入れて数えます。今月以降は予定を含みます。グラフの月を押すと、その月に切り替わります。</div>`;
+  h+=`<div class="chiprow">${cs.map(x=>`<button data-a="cmpc:${x.c.id}" style="background:var(--card);color:var(--ink);border:2px solid ${x.on?x.col:'var(--line)'};${x.on?'font-weight:700':'opacity:.5'}"><span style="color:${x.col}">●</span> ${esc(x.c.name)}${x.on?'':'（非表示）'}</button>`).join('')}</div>`;
+  const sh=cs.filter(x=>x.on);
+  if(!sh.length)return h+`<div class="empty"><p>表示するカードを上から選んでください</p></div>`;
+  const mx=Math.max(1,...sh.flatMap(x=>x.v)),W=340,H=220,pl=8,pr=12,pt=22,pb=26,cw=(W-pl-pr)/ms.length,X=i=>pl+cw*(i+.5),Y=v=>pt+(H-pt-pb)*(1-v/mx),k=ms.length-1;
+  const grid=[0,.5,1].map(f=>`<line x1="${pl}" x2="${W-pr}" y1="${Y(mx*f).toFixed(1)}" y2="${Y(mx*f).toFixed(1)}" stroke="var(--line)" stroke-dasharray="${f?'3 3':'0'}"/>`).join('')+`<text x="${pl}" y="${pt-8}" font-size="10" fill="var(--mute)">${shortYen(mx)}</text>`;
+  const lines=sh.map(x=>`<path d="${x.v.map((v,i)=>(i?'L':'M')+X(i).toFixed(1)+' '+Y(v).toFixed(1)).join(' ')}" fill="none" stroke="${x.col}" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>`+x.v.map((v,i)=>`<circle cx="${X(i).toFixed(1)}" cy="${Y(v).toFixed(1)}" r="${i===k?4.5:3}" fill="${i===k?x.col:'var(--card)'}" stroke="${x.col}" stroke-width="2"/>`).join('')).join('');
+  const cols=ms.map((m,i)=>`<g data-a="cmpm:${m}" style="cursor:pointer">${i===k?`<rect x="${(pl+cw*i+1).toFixed(1)}" y="2" width="${(cw-2).toFixed(1)}" height="${H-4}" rx="8" fill="var(--acc)" opacity=".09"/>`:''}<rect x="${(pl+cw*i).toFixed(1)}" y="0" width="${cw.toFixed(1)}" height="${H}" fill="transparent"/><text x="${X(i).toFixed(1)}" y="${H-8}" font-size="11" text-anchor="middle" fill="${i===k?'var(--ink)':'var(--mute)'}" font-weight="${i===k?700:400}">${Number(m.slice(5))}月</text></g>`).join('');
+  h+=`<div class="list" style="padding:12px 10px"><svg viewBox="0 0 ${W} ${H}" style="width:100%;display:block" role="img" aria-label="カード別の毎月の支払い額の推移">${grid}${cols}${lines}</svg></div>`;
+  const tot=sh.reduce((a,x)=>a+x.v[k],0);
+  h+=`<div class="sec">${ymLabel(mon)}の引き落とし（前の月との差）</div><div class="list">${sh.map(x=>{const d=x.v[k]-x.v[k-1];return`<div class="li"><span class="ic"><i style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${x.col}"></i></span><div class="l"><div class="t">${esc(x.c.name)}</div><div class="s">前の月 ${yen(x.v[k-1])}${d?` ・ <span class="${d>0?'neg':'pos'}">${d>0?'＋':'−'}${yen(Math.abs(d))}</span>`:''}</div></div><div class="r">${yen(x.v[k])}</div></div>`}).join('')}<div class="li" style="border-top:2px solid var(--line)"><span><b>合計</b></span><b>${yen(tot)}</b></div></div><div class="note">上のカード名を押すと、表示するカードを選べます。カードの買い物は、引き落とし日の月に入れて数えます。今月以降は予定を含みます。</div>`;
   return h;
 }
 function chartV(){
@@ -1944,8 +1949,9 @@ document.addEventListener('click',e=>{
     abkText='';abkMsg=n+'件を登録・変更しました'+(bad?'（読み取れない'+bad+'行は反映していません）':'')+(abkWarn.length?'　'+abkWarn.join('／'):'')+(lastSync?'　（今月以降の自動記録 '+lastSync+'件も更新しました）':'');tab='assets';save();render();window.scrollTo(0,0)}
   else if(a==='apie'){apie=arg;render()}
   else if(a==='baladd'){openBalAdd()}
-  else if(a.startsWith('trendm:')){mon=a.slice(7);tab='pay';render()}
-  else if(a.startsWith('cmpm:')){mon=a.slice(5);render()}
+  else if(a==='trendm'){mon=arg;tab='pay';render()}
+  else if(a==='cmpm'){mon=arg;render()}
+  else if(a==='cmpc'){const id=arg;cmpOff[id]=!cmpOff[id];render()}
   else if(a==='stl'){settle();save();render()}
   else if(a.startsWith('dupdel:')){const id=a.slice(7);if(dupArm!==id){dupArm=id;render();return}dupArm='';S.txns=S.txns.filter(x=>x.id!==id);save();render()}
   else if(a==='dupall'){if(dupArm!=='all'){dupArm='all';render();return}dupArm='';const del=new Set();findDups().forEach(g=>g.slice(1).forEach(x=>del.add(x.id)));S.txns=S.txns.filter(x=>!del.has(x.id));save();render()}
