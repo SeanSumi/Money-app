@@ -984,6 +984,9 @@ function assetsV(){
   h+=depositsCard();
   h+=`<div class="sec">クレジットカード<span><button data-a="cardbill">＋ 支払い額</button> <button data-a="cardfix">＋ カード払いの固定費</button> <button data-a="card:new">追加</button></span></div>`;
   h+=S.cards.length?`<div class="list">${S.cards.map(c=>{const i=cardInfo(c),cy=cardCycle(c);return`<button class="li" data-a="card:${c.id}"><span class="ic">${esc(c.icon||'💳')}</span><div class="l"><div class="t">${esc(c.name)}</div><div class="s">${cardRule(c)}</div><div class="s">次の締め日 ${mdLabel(cy.closeDate)}（${cy.days>0?'あと'+cy.days+'日':'今日'}）・今回の利用 ${yen(cy.use)}</div><div class="s">${i.next?'次回の引き落とし '+mdLabel(i.next.pay)+' '+yen(i.next.total):'引き落とし予定なし'}</div></div><div class="r">${yen(i.unpaid)}<div class="s">未払い</div></div></button>`}).join('')}</div>`:`<div class="note">カードを追加すると、締め日・引き落とし日に合わせて未払い額を自動計算します。</div>`;
+  {const fx=S.recs.filter(r=>!r.card).sort((a,b)=>num(a.day)-num(b.day));
+  h+=`<div class="sec">固定費（毎月一定・口座から）<button data-a="fixadd">追加</button></div>`;
+  h+=fx.length?`<div class="list">${fx.map(r=>{const an=(S.accounts.find(a=>a.id===r.acc)||{}).name;return`<button class="li" data-a="rec:${r.id}"><span class="ic">${r.type==='income'?'💰':catIcon(r.cat)}</span><div class="l"><div class="t">${esc(r.name)}</div><div class="s">毎月${r.day}日 ・ ${an?esc(an):'口座未設定'}${r.type==='income'?' ・ 収入':''}</div></div><div class="r ${r.type==='income'?'pos':''}">${r.type==='income'?'+':'-'}${yen(r.amount).replace('-','')}</div></button>`}).join('')}</div><div class="note">毎月その日（休日は前の平日）に自動で記録されます</div>`:`<div class="empty"><p>家賃・維持費・サブスクなど、毎月の額が決まっているものを登録できます</p></div>`;}
   h+=`<div class="sec">ローン<button data-a="loan:new">追加</button></div>`;
   h+=S.loans.length?`<div class="list">${S.loans.map(l=>{const st=loanState(l),p=loanProj(l,st.bal);const sub=p?(p.done?'完済済み 🎉':p.never?'返済額が利息以下です':'完済見込み '+ymLabel(p.end)+'ごろ'):'月々の返済額を設定すると完済日を計算します';return`<button class="li" data-a="loan:${l.id}"><span class="ic">${esc(l.icon||'🏦')}</span><div class="l"><div class="t">${esc(l.name)}</div><div class="s">${esc(sub)}</div></div><div class="r">${yen(st.bal)}</div></button>`}).join('')}</div>`:`<div class="note">ローンを追加すると、返済のたびに元金と利息を分けて残高を減らします。</div>`;
   h+=histCard();
@@ -1869,6 +1872,8 @@ document.addEventListener('click',e=>{
   else if(a.startsWith('dupdel:')){const id=a.slice(7);if(dupArm!==id){dupArm=id;render();return}dupArm='';S.txns=S.txns.filter(x=>x.id!==id);save();render()}
   else if(a==='dupall'){if(dupArm!=='all'){dupArm='all';render();return}dupArm='';const del=new Set();findDups().forEach(g=>g.slice(1).forEach(x=>del.add(x.id)));S.txns=S.txns.filter(x=>!del.has(x.id));save();render()}
   else if(a.startsWith('dupok:')){const ids=a.slice(6).split(',');S.dupOk=S.dupOk||[];for(let i=0;i<ids.length;i++)for(let j=i+1;j<ids.length;j++){const k=okKey(ids[i],ids[j]);if(!S.dupOk.includes(k))S.dupOk.push(k)}dupArm='';save();render()}
+  else if(a==='fixadd'){const fa=mainAcc()||S.accounts[0];if(!fa){openForm({title:'口座がありません',vals:{},fields:()=>[{type:'info',html:'先に口座を追加してください。'}],save:()=>'先に口座を追加してください'});return}
+    const fc=S.cats.find(c=>c.name==='維持費')||S.cats[0];openRec(null,{day:27,pay:'a:'+fa.id,cat:fc&&fc.id,tags:'#固定費'})}
   else if(a==='cardbill'){openCardBill()}
   else if(a==='cardfix'){if(!S.cards.length){openForm({title:'カードがありません',vals:{},fields:()=>[{type:'info',html:'先にカードを追加してください。'}],save:()=>'先にカードを追加してください'});return}
     const fc=S.cats.find(c=>c.name==='維持費')||S.cats[0];openRec(null,{day:26,pay:'c:'+S.cards[0].id,cat:fc&&fc.id,tags:'#固定費'})}
