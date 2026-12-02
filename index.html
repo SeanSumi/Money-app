@@ -642,8 +642,7 @@ function fcNow(){
   f.rows.forEach(r=>{h+=`<div class="li"><span>${esc(r.a.icon||'🏧')} ${esc(r.a.name)}</span><b class="${shownBal(r.a)<0?'neg':''}">${yen(shownBal(r.a))}</b></div>`});
   if(f.rows.length>1)h+=`<div class="li"><span class="mute">合計</span><b class="${tot<0?'neg':''}">${yen(tot)}</b></div>`;
   h+=`</div>`;
-  h+=bad.length?`<div class="note" style="color:var(--neg)">今月末までに足りなくなります：${bad.map(r=>esc(r.a.name)+' '+mdLabel(r.firstNeg)+' に最大 '+yen(r.short)+' 不足').join('／')}。くわしくは収支タブの資金チェックへ。</div>`:`<div class="note">今月末までの引き落としは、いまの残高で足ります。</div>`;
-  if(!S.recs.some(r=>r.type==='income'))h+=`<div class="note">給与の予定が未登録です。資産タブの「雑に入力」で、「固定費 給料 40万円 毎月10日」のように書くと登録できます。</div>`;
+  h+=bad.length?`<div class="note" style="color:var(--neg)">今月末までに足りなくなります：${bad.map(r=>esc(r.a.name)+' '+mdLabel(r.firstNeg)+' に最大 '+yen(r.short)+' 不足').join('／')}。くわしくは収支タブの資金チェックへ。</div>`:'';
   return h;
 }
 function fcCard(full){
@@ -851,8 +850,6 @@ function homeV(){
   if(up.length)h+=`<div class="sec">これからの支払い</div><div class="list">${up.slice(0,4).map(u=>`<div class="li"><span class="ic">${u.i}</span><div class="l"><div class="t">${esc(u.n)}</div><div class="s">${mdLabel(u.d)}</div></div><div class="r">${yen(u.a)}</div></div>`).join('')}</div>`;
   const fv=favs(6);
   h+=stlCard();
-  const lb=(()=>{try{return Number(localStorage.getItem('money-lastbackup'))||0}catch(e){return 0}})();
-  if(S.txns.length>=10&&Date.now()-lb>30*86400000)h+=`<div class="note">💾 バックアップは取っていますか？ 設定の「データ」から書き出して、メモアプリなどに保管しておくと安心です。<button class="btn" style="margin-top:8px" data-a="tab:settings">設定を開く</button></div>`;
   const rec=[...S.txns].sort((a,b)=>a.date<b.date?1:a.date>b.date?-1:0).slice(0,5);
   h+=`<div class="sec">最近の取引<button data-a="tab:txns">すべて</button></div>`+(rec.length?`<div class="list">${rec.map(txnRow).join('')}</div>`:`<div class="empty"><p>右下の＋から最初の取引を記録しましょう</p></div>`);
   return h;
