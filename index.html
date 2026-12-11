@@ -251,9 +251,14 @@ function accBal(a,withoutOpening){
   return b;
 }
 /* 表示する残高は「確定残高」。月末に一度だけ、確認してから反映する */
-const shownBal=a=>a.conf!=null?num(a.conf):accBal(a);
+/* 給与だけは、入金日になったらすぐ残高に反映する（月末の更新を待たない） */
+const isSalTx=x=>x.type==='income'&&/給料|給与|賞与|ボーナス|月給|手当|お給料|サラリー/.test((x.memo||'')+' '+(((S.recs||[]).find(r=>r.id===x.src))||{}).name||'');
+const salIds=(a,d)=>(S.txns||[]).filter(x=>x.acc===a.id&&isSalTx(x)&&x.date===d).map(x=>x.id);
+function salIn(a){if(a.conf==null)return 0;const t=today(),cd=a.confDate||'',ids=a.confIds;
+  return (S.txns||[]).filter(x=>x.acc===a.id&&isSalTx(x)&&x.date<=t&&(x.date>cd||(x.date===cd&&ids&&!ids.includes(x.id)))).reduce((s,x)=>s+num(x.amount),0)}
+const shownBal=a=>a.conf!=null?num(a.conf)+salIn(a):accBal(a);
 const pendOf=a=>accBal(a)-shownBal(a);
-function setBal(a,v){a.opening=num(v)-accBal(a,true);a.conf=num(v);a.confDate=today()}
+function setBal(a,v){a.opening=num(v)-accBal(a,true);a.conf=num(v);a.confDate=today();a.confIds=salIds(a,a.confDate)}
 /* 口座の残高は、その月の最後の支払い日の23:59（以降）に、自動で更新する */
 const nowMin=()=>typeof NOW_O==='number'?NOW_O:(()=>{const d=new Date();return d.getHours()*60+d.getMinutes()})();
 let NOW_O=null;
@@ -270,7 +275,7 @@ function stlTarget(){
   const rows=S.accounts.map(a=>{if(a.confDate&&a.confDate>cut)return null;const o=TODAY_O;TODAY_O=cut;let v;try{v=accBal(a)}finally{TODAY_O=o}return{a,from:shownBal(a),to:v,d:v-shownBal(a)}}).filter(r=>r&&r.d!==0);
   return{M,cut,rows};
 }
-function settle(){const st=stlTarget();if(!st)return false;st.rows.forEach(r=>{r.a.conf=r.to;r.a.confDate=st.cut});S.stlYm=st.M;S.stlNote={ym:st.M,cut:st.cut,n:st.rows.length,at:Date.now()};return true}
+function settle(){const st=stlTarget();if(!st)return false;st.rows.forEach(r=>{r.a.conf=r.to;r.a.confDate=st.cut;r.a.confIds=salIds(r.a,st.cut)});S.stlYm=st.M;S.stlNote={ym:st.M,cut:st.cut,n:st.rows.length,at:Date.now()};return true}
 function stlCard(){
   const n=S.stlNote;if(!n||!n.n||Date.now()-n.at>7*864e5)return'';
   return`<div class="note" style="margin:0 0 10px">✅ ${Number(n.ym.slice(5))}月分の口座残高を更新しました（${mdLabel(n.cut)} 23:59 時点・${n.n}口座）</div>`;
