@@ -1022,13 +1022,13 @@ function quickBox(){
 function depositsOf(){
   const out=[];
   S.txns.forEach(x=>{if(x.type==='income'&&x.acc&&S.accounts.some(a=>a.id===x.acc))out.push({date:x.date,acc:x.acc,amt:x.amount,label:x.memo||'入金',kind:'income'})});
-  S.accounts.forEach(a=>(a.log||[]).forEach(l=>out.push({date:l.date,acc:a.id,amt:l.amt,label:(l.amt>0?'残高に追加':'残高から出金')+(l.memo?'（'+l.memo+'）':''),kind:'adjust'})));
+  S.accounts.forEach(a=>(a.log||[]).forEach(l=>out.push({date:l.date,acc:a.id,amt:l.amt,label:l.tr?l.memo:(l.amt>0?'残高に追加':'残高から出金')+(l.memo?'（'+l.memo+'）':''),kind:l.tr?'tr':'adjust'})));
   return out.sort((a,b)=>a.date<b.date?1:a.date>b.date?-1:0);
 }
 function depositsCard(){
   const t=today(),rows=depositsOf().filter(r=>r.date<=t).slice(0,60);
   if(!rows.length)return'';
-  const line=r=>{const a=S.accounts.find(x=>x.id===r.acc)||{name:'口座'};return`<div class="li"><span class="ic">${r.kind==='income'?'💰':'👛'}</span><div class="l"><div class="t">${esc(r.label)}</div><div class="s">${mdLabel(r.date)} ・ ${esc(a.name)}</div></div><div class="r ${r.amt>0?'pos':''}">${r.amt>0?'+':'−'}${yen(Math.abs(r.amt))}</div></div>`};
+  const line=r=>{const a=S.accounts.find(x=>x.id===r.acc)||{name:'口座'};return`<div class="li"><span class="ic">${r.kind==='income'?'💰':r.kind==='tr'?'⇄':'👛'}</span><div class="l"><div class="t">${esc(r.label)}</div><div class="s">${mdLabel(r.date)} ・ ${esc(a.name)}</div></div><div class="r ${r.amt>0?'pos':''}">${r.amt>0?'+':'−'}${yen(Math.abs(r.amt))}</div></div>`};
   const tot=L=>{const i=L.filter(r=>r.amt>0).reduce((x,r)=>x+r.amt,0),o=L.filter(r=>r.amt<0).reduce((x,r)=>x-r.amt,0);return'入金 '+yen(i)+(o?' ／ 出金 '+yen(o):'')};
   return secBox('dep','🏧 銀行への入金・追加の履歴',rows.length+'件',monthGroups(rows,r=>r.date,line,tot));
 }
@@ -1044,7 +1044,7 @@ function assetsV(){
   const T=totals();
   let h=head('資産',yen(T.net))+`<button class="btn" data-a="tab:achart" style="margin-bottom:10px;width:100%">🥧 資産の円グラフを見る</button><button class="btn" data-a="tab:nw" style="margin-bottom:10px;width:100%">📈 月末の純資産の推移を見る</button>`+quickBox();
   h+=stlCard();
-  h+=`<div class="sec">口座・現金<button data-a="acc:new">追加</button></div><div class="list">${S.accounts.map(a=>`<button class="li" data-a="acc:${a.id}"><span class="ic">${esc(a.icon||'🏧')}</span><div class="l"><div class="t">${esc(a.name)}${a.main?' <span class="s">（メイン）</span>':''}</div></div><div class="r">${yen(shownBal(a))}${pendOf(a)?`<div class="s">月末に反映 ${pendOf(a)<0?'−':'＋'}${yen(Math.abs(pendOf(a)))}</div>`:''}</div></button>`).join('')}</div><button class="btn" data-a="baladd" style="margin-top:10px;width:100%">＋ 残高に追加（入金・出金）</button>`;
+  h+=`<div class="sec">口座・現金<button data-a="acc:new">追加</button></div><div class="list">${S.accounts.map(a=>`<button class="li" data-a="acc:${a.id}"><span class="ic">${esc(a.icon||'🏧')}</span><div class="l"><div class="t">${esc(a.name)}${a.main?' <span class="s">（メイン）</span>':''}</div></div><div class="r">${yen(shownBal(a))}${pendOf(a)?`<div class="s">月末に反映 ${pendOf(a)<0?'−':'＋'}${yen(Math.abs(pendOf(a)))}</div>`:''}</div></button>`).join('')}</div><div style="display:flex;gap:8px;margin-top:10px"><button class="btn" data-a="baladd" style="flex:1;margin:0">＋ 入金・出金</button><button class="btn" data-a="xfer" style="flex:1;margin:0">⇄ 口座間で送金</button></div>`;
   h+=`<div class="sec">クレジットカード<span><button data-a="cardbill">＋ 支払い額</button> <button data-a="cardfix">＋ カード払いの固定費</button> <button data-a="card:new">追加</button></span></div>`;
   h+=S.cards.length?`<div class="list">${S.cards.map(c=>{const i=cardInfo(c),cy=cardCycle(c);return`<button class="li" data-a="card:${c.id}"><span class="ic">${esc(c.icon||'💳')}</span><div class="l"><div class="t">${esc(c.name)}</div><div class="s">${cardRule(c)}</div><div class="s">次の締め日 ${mdLabel(cy.closeDate)}（${cy.days>0?'あと'+cy.days+'日':'今日'}）・今回の利用 ${yen(cy.use)}</div><div class="s">${i.next?'次回の引き落とし '+mdLabel(i.next.pay)+' '+yen(i.next.total):'引き落とし予定なし'}</div></div><div class="r">${yen(i.unpaid)}<div class="s">未払い</div></div></button>`}).join('')}</div>`:`<div class="note">カードを追加すると、締め日・引き落とし日に合わせて未払い額を自動計算します。</div>`;
   {const fx=S.recs.filter(r=>!r.card).sort((a,b)=>num(a.day)-num(b.day));
@@ -1069,7 +1069,7 @@ function paymentsOf(m){
   });
   /* 「残高に追加（入金・出金）」で入れた現金も、収入・支払いに入れる */
   S.accounts.forEach(a=>(a.log||[]).forEach(l=>{
-    if(ymOf(l.date)!==m||!num(l.amt))return;
+    if(ymOf(l.date)!==m||!num(l.amt)||l.tr)return;
     const inn=num(l.amt)>0;
     out.push({date:l.date,name:l.memo||(inn?'残高に追加':'残高から出金'),sub:(a.name||'')+(inn?' に追加':' から出金'),kind:inn?'income':'other',side:false,adj:true,amount:Math.abs(num(l.amt)),done:l.date<=t,act:'acc:'+a.id,acc:a.id});
   }));
@@ -1243,6 +1243,20 @@ function openTxn(id,mode,tpl){
 function addToBalance(a,delta,memo){
   a.opening=num(a.opening)+delta;
   if(a.conf!=null)a.conf=num(a.conf)+delta;a.log=(a.log||[]);a.log.unshift({date:today(),amt:delta,memo:memo||''});a.log=a.log.slice(0,300);
+}
+/* 口座間の送金：送った口座から減らし、受け取った口座に足す（すぐ反映） */
+function openTransfer(){
+  if(S.accounts.length<2){openForm({title:'口座が1つだけです',vals:{},fields:()=>[{type:'info',html:'送金するには、口座を2つ以上登録してください。'}],save:()=>'口座を2つ以上登録してください'});return}
+  const f=mainAcc()||S.accounts[0],t=S.accounts.find(a=>a.id!==f.id);
+  openForm({title:'口座間で送金',vals:{from:f.id,to:t.id,amount:'',fee:'',memo:''},
+    fields:v=>{const fa=S.accounts.find(a=>a.id===v.from),n=num(v.amount)+num(v.fee);return[{k:'from',label:'送る口座',type:'select',options:accOpts()},{k:'to',label:'受け取る口座',type:'select',options:accOpts()},{k:'amount',label:'送金額',type:'number',ph:'0'},{k:'fee',label:'振込手数料（任意）',type:'number',ph:'0'},{k:'memo',label:'メモ（任意）',type:'text',ph:'例：生活費の移動'},{type:'info',html:fa?('いまの'+esc(fa.name)+'の残高：'+yen(shownBal(fa))+'<br>保存すると、両方の口座の残高がすぐに変わります。手数料は送る口座から引かれます。'):''}]},
+    save:v=>{const fa=S.accounts.find(a=>a.id===v.from),ta=S.accounts.find(a=>a.id===v.to);
+      if(!fa||!ta)return'口座を選んでください';if(fa.id===ta.id)return'送る口座と受け取る口座を別にしてください';
+      const n=num(v.amount),fee=num(v.fee);if(!(n>0))return'送金額を入力してください';if(fee<0)return'手数料を正しく入力してください';
+      const m=v.memo?'（'+v.memo+'）':'';
+      addToBalance(fa,-n,'送金 → '+ta.name+m);fa.log[0].tr=1;
+      addToBalance(ta,n,'送金 ← '+fa.name+m);ta.log[0].tr=1;
+      if(fee>0){addToBalance(fa,-fee,'振込手数料（'+ta.name+'へ）');fa.log[0].fee=1}}});
 }
 function openBalAdd(id){
   const first=id&&S.accounts.find(a=>a.id===id)||mainAcc();
@@ -1951,6 +1965,7 @@ document.addEventListener('click',e=>{
     abkText='';abkMsg=n+'件を登録・変更しました'+(bad?'（読み取れない'+bad+'行は反映していません）':'')+(abkWarn.length?'　'+abkWarn.join('／'):'')+(lastSync?'　（今月以降の自動記録 '+lastSync+'件も更新しました）':'');tab='assets';save();render();window.scrollTo(0,0)}
   else if(a==='apie'){apie=arg;render()}
   else if(a==='baladd'){openBalAdd()}
+  else if(a==='xfer'){openTransfer()}
   else if(a==='trendm'){mon=arg;tab='pay';render()}
   else if(a==='cmpm'){mon=arg;render()}
   else if(a==='cmpc'){const id=arg;cmpOff[id]=!cmpOff[id];render()}
