@@ -1092,6 +1092,32 @@ function paymentsOf(m){
   }
   return out.sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:0);
 }
+let flowView='both';
+/* 収入だけ・支出だけを、月ごとに積み上げ棒で比べる */
+function splitRows(n,end,kind){
+  const out=[];for(let i=n-1;i>=0;i--){const m=addM(end,-i),all=paymentsOf(m),sm=a=>a.reduce((x,p)=>x+p.amount,0);
+    const parts=kind==='inc'?[{l:'給与',c:'var(--pos)',v:sm(all.filter(isSal))},{l:'その他の収入',c:'#84cc16',v:sm(all.filter(p=>p.kind==='income'&&!p.side&&!isSal(p)))},{l:'副業',c:'#14b8a6',v:sm(all.filter(p=>p.kind==='income'&&p.side))}]
+      :[{l:'カード',c:'#2f6fd0',v:sm(all.filter(p=>p.kind==='card'))},{l:'ローン',c:'#8b5cf6',v:sm(all.filter(p=>p.kind==='loan'))},{l:'固定費',c:'#f59e0b',v:sm(all.filter(p=>p.kind==='fixed'))}];
+    out.push({ym:m,parts,tot:sm(parts.map(x=>({amount:x.v})))})}
+  return out;
+}
+function splitChart(rows,sel,kind){
+  const W=340,H=230,pl=8,pr=8,pt=40,pb=24,cw=(W-pl-pr)/rows.length,bw=Math.min(30,cw*.55),mx=Math.max(1,...rows.map(r=>r.tot)),sc=(H-pt-pb)/mx,base=H-pb;
+  let g=`<line x1="${pl}" x2="${W-pr}" y1="${base}" y2="${base}" stroke="var(--mute)"/>`;
+  rows.forEach((r,i)=>{const x=pl+cw*(i+.5),on=r.ym===sel,pv=i?rows[i-1].tot:null,ch=pv?Math.round((r.tot-pv)/pv*100):null;
+    let y=base;const segs=r.parts.filter(p=>p.v>0).map(p=>{const h=p.v*sc;y-=h;return`<rect x="${(x-bw/2).toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" fill="${p.c}"/>`}).join('');
+    const good=kind==='inc'?ch>0:ch<0;
+    g+=`<g data-a="trendm:${r.ym}" style="cursor:pointer">${on?`<rect x="${(x-cw/2+2).toFixed(1)}" y="2" width="${(cw-4).toFixed(1)}" height="${H-4}" rx="8" fill="var(--acc)" opacity=".09"/>`:''}<rect x="${(x-cw/2).toFixed(1)}" y="0" width="${cw.toFixed(1)}" height="${H}" fill="transparent"/>${segs}
+    <text x="${x.toFixed(1)}" y="${(y-6).toFixed(1)}" font-size="${on?12:11}" font-weight="700" text-anchor="middle" fill="var(--ink)">${r.tot?shortYen(r.tot):''}</text>
+    ${ch!==null&&ch!==0?`<text x="${x.toFixed(1)}" y="14" font-size="11" font-weight="700" text-anchor="middle" fill="${good?'var(--pos)':'var(--neg)'}">${ch>0?'↑':'↓'}${Math.abs(ch)}%</text>`:''}
+    <text x="${x.toFixed(1)}" y="${H-7}" font-size="11" text-anchor="middle" fill="${on?'var(--ink)':'var(--mute)'}" font-weight="${on?700:400}">${Number(r.ym.slice(5))}月</text></g>`});
+  return`<svg viewBox="0 0 ${W} ${H}" style="width:100%;display:block" role="img" aria-label="毎月の${kind==='inc'?'収入':'支出'}">${g}</svg>
+  <div style="display:flex;flex-wrap:wrap;gap:6px 14px;justify-content:center;font-size:12px;color:var(--mute);padding-top:4px">${rows[0].parts.map(p=>`<span><span style="color:${p.c}">■</span> ${p.l}</span>`).join('')}<span>↑↓＝前の月との差</span></div>`;
+}
+function splitTable(rows,sel,kind){
+  const td='padding:8px 6px;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap';
+  return`<table style="width:100%;border-collapse:collapse;font-size:13px;margin-top:8px"><thead><tr style="color:var(--mute);font-size:11px"><th style="text-align:left;padding:6px">月</th>${rows[0].parts.map(p=>`<th style="${td};font-weight:400">${p.l}</th>`).join('')}<th style="${td};font-weight:400">合計</th></tr></thead><tbody>${[...rows].reverse().map(r=>{const i=rows.indexOf(r),pv=i?rows[i-1].tot:0,d=r.tot-pv,good=kind==='inc'?d>0:d<0;return`<tr data-a="trendm:${r.ym}" style="border-top:1px solid var(--line);cursor:pointer;${r.ym===sel?'background:color-mix(in srgb,var(--acc) 9%,transparent);font-weight:700':''}"><td style="padding:8px 6px">${Number(r.ym.slice(5))}月</td>${r.parts.map(p=>`<td style="${td}">${p.v?shortYen(p.v):'―'}</td>`).join('')}<td style="${td};font-weight:700">${shortYen(r.tot)}${i&&d?`<div style="font-size:11px;font-weight:400;color:${good?'var(--pos)':'var(--neg)'}">${d>0?'＋':'−'}${shortYen(Math.abs(d))}</div>`:''}</td></tr>`}).join('')}</tbody></table>`;
+}
 function payV(){
   if(!S.accounts.length)return onboarding();
   const all=paymentsOf(mon).filter(p=>p.kind!=='other'),sum=a=>a.reduce((x,p)=>x+p.amount,0);
@@ -1112,7 +1138,8 @@ function payV(){
     </div>
   </div>
   <div class="sec">6か月の推移<button data-a="tab:trend">表で見る</button></div>
-  <div class="list" style="padding:12px 10px">${flowChart(rows,mon)}</div>
+  <div class="seg" style="margin-bottom:8px">${[['both','収支'],['inc','収入だけ'],['exp','支出だけ']].map(o=>`<button data-a="fv:${o[0]}" class="${flowView===o[0]?'on':''}">${o[1]}</button>`).join('')}</div>
+  <div class="list" style="padding:12px 10px">${flowView==='both'?flowChart(rows,mon):(()=>{const R=splitRows(6,mon,flowView);return splitChart(R,mon,flowView)+splitTable(R,mon,flowView)})()}</div>
   <div class="sec">支出の内訳</div>
   <div class="list" style="padding:12px 14px">${stackBar(['card','loan','fixed'].map(k=>({l:KINDS[k],v:sum(pays.filter(p=>p.kind===k)),c:COL[k]})),payTotal)}
   ${['card','loan','fixed'].map(k=>{const v=sum(pays.filter(p=>p.kind===k));return`<button data-a="pf:${k}" style="all:unset;cursor:pointer;display:flex;align-items:center;gap:8px;width:100%;padding:7px 0;border-top:1px solid var(--line)"><span style="width:10px;height:10px;border-radius:3px;background:${COL[k]}"></span><span style="flex:1">${KINDS[k]}</span><span class="s" style="color:var(--mute);font-size:12px;width:40px;text-align:right">${payTotal?Math.round(v/payTotal*100):0}%</span><b style="min-width:92px;text-align:right">${yen(v)}</b></button>`}).join('')}</div>
@@ -1973,6 +2000,7 @@ document.addEventListener('click',e=>{
   else if(a==='xfer'){openTransfer()}
   else if(a==='trendm'){mon=arg;tab='pay';render()}
   else if(a==='cmpm'){mon=arg;render()}
+  else if(a==='fv'){flowView=arg;render()}
   else if(a==='cmpc'){const id=arg;cmpOff[id]=!cmpOff[id];render()}
   else if(a==='stl'){settle();save();render()}
   else if(a.startsWith('dupdel:')){const id=a.slice(7);if(dupArm!==id){dupArm=id;render();return}dupArm='';S.txns=S.txns.filter(x=>x.id!==id);save();render()}
