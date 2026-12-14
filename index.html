@@ -1345,6 +1345,7 @@ function fieldHtml(f,v){
   if(f.type==='voice')return`<div class="voice"><textarea rows="3" data-voice="1" placeholder="話す・打つ・貼り付け　例：昨日 スーパーで3800円" aria-label="声・文章で入力">${esc((F&&F.voiceText)||'')}</textarea><button class="vb" data-vb="mic" aria-label="音声入力">🎤</button><button class="vb go" data-vb="go">反映</button></div>${nameChips('voice')}<div class="scanmsg" id="voicemsg"></div>`;
   if(f.type==='paychips')return`<div class="dh" style="margin:0 4px 6px">${esc(f.label)}</div><div class="chips">${f.options.map(o=>`<button data-payk="${f.k}" data-v="${esc(o[0])}" class="${v[f.k]===o[0]?'on':''}">${o[0][0]==='c'?'💳':'🏧'} ${esc(o[1].replace('（カード）',''))}</button>`).join('')}</div>`;
   if(f.type==='preview')return`<div class="list"><div class="info" id="bulkprev">${f.html}</div></div>`;
+  if(f.type==='copybox')return`<textarea class="area" id="copybox" rows="6" readonly style="font-size:12px">${esc(f.text)}</textarea><button type="button" class="btn" data-copybox="1" style="width:100%;margin:8px 0 0">📋 コピーする</button><div id="copymsg" class="note" style="text-align:center;font-weight:600"></div>`;
   if(f.type==='area')return`<textarea class="area" data-k="${f.k}" rows="7" placeholder="${esc(f.ph||'')}">${esc(v[f.k]||'')}</textarea>`;
   if(f.type==='scan')return`<label class="scan">📷 写真・PDFから自動入力<input type="file" accept="image/*,application/pdf" multiple data-scan="1" style="display:none"></label><div class="scanmsg" id="scanmsg"></div>`;
   if(f.type==='check')return`<div class="f"><label for="ck-${f.k}" style="flex:1;font-size:14px">${esc(f.label)}</label><input id="ck-${f.k}" type="checkbox" data-k="${f.k}" style="flex:none;width:22px;height:22px" ${v[f.k]?'checked':''}></div>`;
@@ -1814,9 +1815,19 @@ function openRec(id,tpl){
       gen()},
     del:ex?()=>{S.recs=S.recs.filter(r=>r.id!==ex.id)}:null});
 }
+function openExport(){
+  const txt=JSON.stringify(S);
+  openForm({title:'データをコピー',vals:{},fields:()=>[{type:'info',html:'下の「コピーする」を押して、移したい先のアプリの「バックアップから復元」に貼り付けてください。メモアプリに貼って保管もできます。'},{type:'copybox',text:txt},{type:'info',html:'うまくコピーできないときは、上の枠を長押し →「すべてを選択」→「コピー」でもコピーできます。'}],save:()=>{}});
+}
+document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('[data-copybox]');if(!b)return;e.preventDefault();e.stopPropagation();
+  const ta=document.getElementById('copybox'),m=document.getElementById('copymsg');if(!ta)return;
+  const done=ok=>{if(m)m.textContent=ok?'✅ コピーしました':'コピーできませんでした。枠を長押しして「すべてを選択」→「コピー」してください';if(ok){try{localStorage.setItem('money-lastbackup',String(Date.now()))}catch(x){}}};
+  const fallback=()=>{try{ta.removeAttribute('readonly');ta.focus();ta.select();ta.setSelectionRange(0,ta.value.length);const ok=document.execCommand('copy');ta.setAttribute('readonly','');ta.blur();done(ok)}catch(x){done(false)}};
+  try{if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(ta.value).then(()=>done(true),fallback);else fallback()}catch(x){fallback()}
+},true);
 function openImport(){
   openForm({title:'バックアップから復元',vals:{json:''},
-    fields:()=>[{k:'json',label:'データ',type:'text',ph:'コピーしたデータを貼り付け'},{type:'info',html:'「データをコピー」でコピーした内容を貼り付けて保存すると、<b>いまのデータは置き換わります</b>。別の端末への引っ越しにも使えます。'}],
+    fields:()=>[{k:'json',type:'area',ph:'コピーしたデータを長押しして「ペースト」'},{type:'info',html:'「データをコピー」でコピーした内容を貼り付けて保存すると、<b>いまのデータは置き換わります</b>。別の端末への引っ越しにも使えます。'}],
     save:v=>{
       let d;try{d=JSON.parse(String(v.json||'').trim())}catch(e){return'データの形式が正しくありません'}
       if(!d||d.v!==2||!Array.isArray(d.txns)||!Array.isArray(d.accounts))return'このアプリのバックアップではありません';
@@ -2172,9 +2183,7 @@ document.addEventListener('click',e=>{
   else if(a==='sbsql'){try{navigator.clipboard.writeText(SB_SQL).then(()=>{$('#msg').textContent='SQLをコピーしました。SupabaseのSQL Editorに貼り付けて「Run」を押してください。'},()=>{$('#msg').textContent='コピーできませんでした'})}catch(e){}}
   else if(a==='sbprev'){if(!el.dataset.ok){el.dataset.ok=1;el.firstChild.textContent='今のデータと入れ替えますか？もう一度タップ';return}
     try{const d=normState(JSON.parse(localStorage.getItem(SB_PREV)));if(d){localStorage.setItem(SB_PREV,JSON.stringify(S));S=d;save();render()}}catch(e){}}
-  else if(a==='export'){
-    const txt=JSON.stringify(S);
-    try{navigator.clipboard.writeText(txt).then(()=>{try{localStorage.setItem('money-lastbackup',String(Date.now()))}catch(e){}$('#msg').textContent='コピーしました。メモアプリなどに貼り付けて保管できます。'},()=>{$('#msg').textContent='コピーできませんでした'})}catch(err){$('#msg').textContent='コピーできませんでした'}}
+  else if(a==='export')openExport();
 });
 document.addEventListener('toggle',e=>{const d=e.target;if(d&&d.dataset&&d.dataset.sec)secOpen[d.dataset.sec]=d.open},true);
 document.addEventListener('change',e=>{const el=e.target;if(!el||!el.dataset||el.dataset.fixamt==null)return;
