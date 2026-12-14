@@ -619,7 +619,9 @@ alter table public.money_state enable row level security;
 create policy "own row select" on public.money_state for select to authenticated using (auth.uid() = user_id);
 create policy "own row insert" on public.money_state for insert to authenticated with check (auth.uid() = user_id);
 create policy "own row update" on public.money_state for update to authenticated using (auth.uid() = user_id) with check (auth.uid() = user_id);`;
+const inClaude=()=>{try{return !!(window.claude&&claude.use)}catch(e){return false}};
 function sbSection(){
+  if(inClaude())return`<div class="sec">クラウド保存（Supabase）</div><div class="list"><div class="li"><div class="l"><div class="t">claude.ai の中では使えません</div><div class="s">ここ（claude.ai）では、データは claude.ai に自動で保存されています。Supabaseへの保存は、ホーム画面に入れたGitHub版のアプリで設定してください。</div></div></div></div>`;
   const on=sbReady();
   return`<div class="sec">クラウド保存（Supabase）</div><div class="list">
   <div class="li"><div class="l"><div class="t">${on?esc(SB.ses.email||'ログイン中'):'状態'}</div><div class="s" id="sbstat">${sbStatusText()}</div></div></div>
