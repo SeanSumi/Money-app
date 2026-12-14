@@ -481,7 +481,7 @@ function setStatus(t){const e=$('#status');if(e)e.textContent=({cloud:'☁︎ �
 function save(){
   clearTimeout(saveT);pendSave=true;
   saveT=setTimeout(async()=>{
-    try{localStorage.setItem(LS,JSON.stringify(S))}catch(e){}pendSave=false;
+    try{localStorage.setItem(LS,JSON.stringify(S))}catch(e){}pendSave=false;sbMarkDirty();
     if(doc){try{await doc.set(JSON.parse(JSON.stringify(S)));setStatus('cloud')}catch(e){setStatus('err')}}
   },400);
 }
@@ -508,9 +508,9 @@ async function initStore(){
   if(gen())save();
   render();
   try{
-    if(!window.claude||!claude.use){setStatus('local');return}
+    if(!window.claude||!claude.use){setStatus('local');sbSync();return}
     const[db,user]=await Promise.all([claude.use('db'),claude.use('user')]);
-    if(!db||!user){setStatus('local');return}
+    if(!db||!user){setStatus('local');sbSync();return}
     const id=await user.id();
     doc=db.collection('data/users/'+id).doc('app2');
     const snap=await Promise.race([doc.get(),new Promise((_,r)=>setTimeout(()=>r(new Error('timeout')),10000))]);
@@ -518,8 +518,142 @@ async function initStore(){
     if(d&&d.v===2){S=d;if(!S.accounts)S.accounts=[];['cards','loans','recs','txns'].forEach(k=>{if(!S[k])S[k]=[]});if(!S.budgets)S.budgets={};gen();try{localStorage.setItem(LS,JSON.stringify(S))}catch(e){}}
     else if(S.txns.length||S.accounts.length){await doc.set(JSON.parse(JSON.stringify(S)))}
     setStatus('cloud');render();
-  }catch(e){doc=null;setStatus('local')}
+  }catch(e){doc=null;setStatus('local');sbSync()}
 }
+
+
+/* ===== クラウド保存（Supabase） =====
+   ホーム画面のアプリでも使えるクラウド保存。データ全体を1行のJSONとして、自分専用の行に保存する。
+   ・保存のたびに少し待ってから送る（電波がないときは、つながったときに送る）
+   ・開いたとき・画面に戻ったときに、ほかの端末での変更を取り込む
+   ・両方で変更があったときは、どちらを使うか選んでもらう */
+const SBLS='money-sb',SB_PREV='money-app-v2-prev';
+let SB=(()=>{try{return JSON.parse(localStorage.getItem(SBLS))||{}}catch(e){return{}}})(),sbT=null,sbBusy=false;
+function sbStore(){try{localStorage.setItem(SBLS,JSON.stringify(SB))}catch(e){}}
+const sbReady=()=>!!(SB.url&&SB.key&&SB.ses&&SB.ses.at);
+const sbBase=()=>String(SB.url||'').trim().replace(/\/+$/,'');
+async function sbAuth(path,body){
+  const r=await fetch(sbBase()+'/auth/v1/'+path,{method:'POST',headers:{'apikey':SB.key,'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok)throw new Error(j.error_description||j.msg||j.message||j.error||('HTTP '+r.status));
+  return j;
+}
+function sbSetSes(j){SB.ses={at:j.access_token,rt:j.refresh_token,exp:j.expires_at||Math.floor(Date.now()/1000)+(j.expires_in||3600),uid:(j.user||{}).id,email:(j.user||{}).email};sbStore()}
+async function sbToken(){
+  if(!sbReady())throw new Error('ログインしていません');
+  if(SB.ses.exp-60>Date.now()/1000)return SB.ses.at;
+  try{const j=await sbAuth('token?grant_type=refresh_token',{refresh_token:SB.ses.rt});const em=SB.ses.email,uid=SB.ses.uid;sbSetSes(j);if(!SB.ses.uid)SB.ses.uid=uid;if(!SB.ses.email)SB.ses.email=em;sbStore();return SB.ses.at}
+  catch(e){if(navigator.onLine!==false&&!/fetch|network|load/i.test(e.message)){SB.ses=null;SB.err='ログインの期限が切れました。もう一度ログインしてください';sbStore()}throw e}
+}
+async function sbRest(method,q,body,extra){
+  const at=await sbToken();
+  const r=await fetch(sbBase()+'/rest/v1/money_state'+q,{method,headers:Object.assign({'apikey':SB.key,'Authorization':'Bearer '+at,'Content-Type':'application/json'},extra||{}),body:body?JSON.stringify(body):undefined});
+  const t=await r.text();let j=null;try{j=t?JSON.parse(t):null}catch(e){}
+  if(!r.ok)throw new Error((j&&(j.message||j.hint))||('HTTP '+r.status));
+  return j;
+}
+const sbPull=async()=>{const j=await sbRest('GET','?select=data,updated_at&user_id=eq.'+encodeURIComponent(SB.ses.uid));return j&&j[0]||null};
+async function sbPush(){
+  const row={user_id:SB.ses.uid,data:JSON.parse(JSON.stringify(S)),updated_at:new Date().toISOString()};
+  const j=await sbRest('POST','?on_conflict=user_id',row,{'Prefer':'resolution=merge-duplicates,return=representation'});
+  SB.last=(j&&j[0]&&j[0].updated_at)||row.updated_at;SB.dirty=false;SB.okAt=Date.now();SB.err='';sbStore();
+}
+function normState(d){if(!d||d.v!==2)return null;if(!d.accounts)d.accounts=[];['cards','loans','recs','txns'].forEach(k=>{if(!d[k])d[k]=[]});if(!d.budgets)d.budgets={};return d}
+function sbAdopt(row){
+  const d=normState(row.data);if(!d)return;
+  try{localStorage.setItem(SB_PREV,JSON.stringify(S))}catch(e){}
+  S=d;SB.last=row.updated_at;SB.dirty=false;SB.okAt=Date.now();SB.err='';sbStore();
+  try{localStorage.setItem(LS,JSON.stringify(S))}catch(e){}
+  if(gen()){try{localStorage.setItem(LS,JSON.stringify(S))}catch(e){}SB.dirty=true;sbStore();sbLater()}
+  render();
+}
+const sameData=(a,b)=>{try{return JSON.stringify(a)===JSON.stringify(b)}catch(e){return false}};
+/* 両方に変更があったとき：どちらを使うか選ぶ */
+function sbAskConflict(row){
+  if(F)return;
+  const rt=new Date(row.updated_at),lt=new Date(SB.localAt||Date.now());
+  const fmt=d=>(d.getMonth()+1)+'/'+d.getDate()+' '+d.getHours()+':'+String(d.getMinutes()).padStart(2,'0');
+  openForm({title:'どちらのデータを使いますか？',vals:{pick:'cloud'},
+    fields:()=>[{type:'info',html:'この端末と、クラウド（ほかの端末）の両方で変更があります。<br>クラウド：'+fmt(rt)+' に保存（取引 '+((row.data&&row.data.txns)||[]).length+'件）<br>この端末：'+fmt(lt)+' に変更（取引 '+S.txns.length+'件）'},{k:'pick',type:'seg',label:'使うデータ',options:[['cloud','クラウドの方'],['local','この端末の方']]},{type:'info',html:'選ばなかった方は、この端末に1つだけ控えを残します（設定 → クラウド保存 → ひとつ前のデータに戻す）。'}],
+    save:v=>{if(v.pick==='cloud'){sbAdopt(row);return}
+      try{localStorage.setItem(SB_PREV,JSON.stringify(row.data))}catch(e){}
+      SB.last=row.updated_at;SB.dirty=true;sbStore();sbLater(10)}});
+}
+async function sbSync(force){
+  if(!sbReady()||sbBusy||doc)return;
+  if(navigator.onLine===false){sbStatus();return}
+  sbBusy=true;
+  try{
+    const row=await sbPull();
+    const localHas=S.txns.length||S.accounts.length;
+    if(!row){if(localHas||force)await sbPush()}
+    else if(SB.last&&row.updated_at===SB.last){if(SB.dirty)await sbPush()}
+    else if(!SB.last){ /* はじめてログインした端末 */
+      if(!localHas||sameData(row.data,S))sbAdopt(row);else sbAskConflict(row)}
+    else if(!SB.dirty)sbAdopt(row);
+    else if(sameData(row.data,S)){SB.last=row.updated_at;SB.dirty=false;sbStore()}
+    else sbAskConflict(row);
+  }catch(e){SB.err=String(e.message||e);sbStore()}
+  finally{sbBusy=false;sbStatus()}
+}
+function sbLater(ms){clearTimeout(sbT);sbT=setTimeout(()=>sbSync(),ms==null?1500:ms)}
+function sbMarkDirty(){if(!sbReady()||doc)return;SB.dirty=true;SB.localAt=Date.now();sbStore();sbLater()}
+function sbStatus(){
+  const e=document.getElementById('sbstat');if(!e)return;e.innerHTML=sbStatusText();
+}
+function sbStatusText(){
+  if(!SB.url||!SB.key)return'まだ設定していません';
+  if(!sbReady())return SB.err?'⚠︎ '+esc(SB.err):'ログインしていません';
+  const t=SB.okAt?new Date(SB.okAt):null,tt=t?(t.getMonth()+1)+'/'+t.getDate()+' '+t.getHours()+':'+String(t.getMinutes()).padStart(2,'0'):'';
+  if(navigator.onLine===false)return SB.dirty?'📴 オフライン：つながったら送ります':'📴 オフライン';
+  if(SB.err)return'⚠︎ '+esc(SB.err)+(SB.dirty?'（端末内には保存済み）':'');
+  if(SB.dirty)return'⏳ 送信待ちの変更があります';
+  return'☁︎ クラウドに保存済み'+(tt?'（'+tt+'）':'');
+}
+const SB_SQL=`create table if not exists public.money_state (
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  data jsonb not null,
+  updated_at timestamptz not null default now()
+);
+alter table public.money_state enable row level security;
+create policy "own row select" on public.money_state for select to authenticated using (auth.uid() = user_id);
+create policy "own row insert" on public.money_state for insert to authenticated with check (auth.uid() = user_id);
+create policy "own row update" on public.money_state for update to authenticated using (auth.uid() = user_id) with check (auth.uid() = user_id);`;
+function sbSection(){
+  const on=sbReady();
+  return`<div class="sec">クラウド保存（Supabase）</div><div class="list">
+  <div class="li"><div class="l"><div class="t">${on?esc(SB.ses.email||'ログイン中'):'状態'}</div><div class="s" id="sbstat">${sbStatusText()}</div></div></div>
+  ${on?'':`<button class="li" data-a="sbsql"><span>① テーブル作成用のSQLをコピー</span></button>`}
+  <button class="li" data-a="sbcfg"><span>${on?'':'② '}接続先（URLとキー）${SB.url&&SB.key?'　✓':''}</span></button>
+  ${on?`<button class="li" data-a="sbnow"><span>今すぐ同期</span></button><button class="li" data-a="sbout"><span>ログアウト</span></button>`:`<button class="li" data-a="sblogin"><span>③ ログイン・新規登録</span></button>`}
+  ${(()=>{try{return localStorage.getItem(SB_PREV)}catch(e){return null}})()?`<button class="li" data-a="sbprev"><span>ひとつ前のデータに戻す</span></button>`:''}</div>
+  <div class="note">データはSupabaseの、あなた専用の行に保存されます（ほかの人は読めない設定です）。電波がないときは端末内に保存し、つながったときに送ります。</div>`;
+}
+function openSbCfg(){
+  openForm({title:'Supabaseの接続先',vals:{url:SB.url||'',key:SB.key||''},
+    fields:()=>[{k:'url',label:'Project URL',type:'url',ph:'https://xxxx.supabase.co'},{k:'key',label:'Publishable key',type:'url',ph:'sb_publishable_…'},{type:'info',html:'Supabaseの管理画面の「Project Settings → API Keys」にある、URLと Publishable key（または anon key）を貼り付けてください。<b>secret key は入れないでください。</b>'}],
+    save:v=>{const u=String(v.url||'').trim(),k=String(v.key||'').trim();
+      if(!/^https:\/\/\S+$/.test(u)&&!/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/\S*)?$/.test(u))return'URLは https:// から入れてください';
+      if(!k)return'キーを入れてください';if(/^sb_secret_/.test(k))return'secret key ではなく、Publishable key を入れてください';
+      if(SB.url!==u){SB.ses=null;SB.last=null}SB.url=u;SB.key=k;SB.err='';sbStore()}});
+}
+function openSbLogin(){
+  if(!SB.url||!SB.key){openSbCfg();return}
+  openForm({title:'ログイン',vals:{mode:'in',email:(SB.ses&&SB.ses.email)||SB.lastEmail||'',pw:''},
+    fields:v=>[{k:'mode',type:'seg',label:'',options:[['in','ログイン'],['up','新規登録']]},{k:'email',label:'メール',type:'email',ph:'you@example.com'},{k:'pw',label:'パスワード',type:'password',ph:v.mode==='up'?'6文字以上':''},{type:'info',html:v.mode==='up'?'登録すると確認メールが届きます。メールのリンクを押してから、「ログイン」で入ってください。':'ほかの端末と同じメール・パスワードで入ると、同じデータを使えます。'}],
+    save:v=>{const em=String(v.email||'').trim(),pw=String(v.pw||'');
+      if(!/^[^@\s]+@[^@\s]+$/.test(em))return'メールアドレスを入れてください';if(pw.length<6)return'パスワードは6文字以上です';
+      SB.lastEmail=em;sbStore();const mode=v.mode;
+      (async()=>{try{
+        if(mode==='up'){const j=await sbAuth('signup',{email:em,password:pw});
+          if(j.access_token){sbSetSes(j)}else{const e=$('#err');if(e)e.textContent='確認メールを送りました。メールのリンクを押してから「ログイン」で入ってください。';F.vals.mode='in';F.vals.pw='';renderSheet();const e2=$('#err');if(e2)e2.textContent='確認メールを送りました。メールのリンクを押してから、ここでログインしてください。';return}}
+        else sbSetSes(await sbAuth('token?grant_type=password',{email:em,password:pw}));
+        SB.last=null;SB.err='';sbStore();closeForm();render();await sbSync(true);render();
+      }catch(e){const m=String(e.message||e);const x=$('#err');if(x)x.textContent=/Invalid login/i.test(m)?'メールかパスワードが違います':/not confirmed/i.test(m)?'確認メールのリンクをまだ押していません':/fetch|network|load/i.test(m)?'つながりません。URLか電波を確かめてください':m}})();
+      return'通信中…'}});
+}
+window.addEventListener('online',()=>sbLater(500));
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)sbLater(300)});
 
 /* ===== 画面 ===== */
 const BILL_RE=/支払|引き?落|引落|請求|代金/;
@@ -1163,6 +1297,7 @@ function settingsV(){
   <div class="note">アイコンをタップすると、好きな絵文字を選べます。取引を記録するとき、カテゴリの一番下の「新しいカテゴリ…」からも追加できます。</div>
   <div class="sec">タグ</div>${allTags().length?`<div class="list">${allTags().map(x=>`<div class="catrow"><span>#</span><input type="text" data-tagname="${esc(x.t)}" value="${esc(x.t)}" aria-label="タグ名"><span class="cnt">${x.n}件</span><button data-a="tagdel:${esc(x.t)}">削除</button></div>`).join('')}</div><div class="note">名前を書き換えると、すべての取引のタグがまとめて変わります。</div>`:`<div class="note">取引を記録するときに「#旅行 #仕事」のようにタグを付けると、ここに並び、取引タブで絞り込めます。</div>`}
   <div class="sec">予算</div><div class="list"><button class="li" data-a="tab:budget"><span class="ic">🎯</span><div class="l"><div class="t">予算（カテゴリ別）</div><div class="s">月ごとの上限を決めて、使いすぎを確認</div></div></button></div>
+  ${sbSection()}
   <div class="sec">データ</div><div class="list">
   <button class="li" data-a="export"><span>データをコピー（バックアップ）</span></button>
   <button class="li" data-a="import"><span>バックアップから復元（貼り付け）</span></button>
@@ -1214,7 +1349,7 @@ function fieldHtml(f,v){
   if(f.type==='chips')return`<div class="chips">${f.tags.map(t=>`<button data-tag="${esc(t)}" class="${f.sel.includes(t)?'on':''}">#${esc(t)}</button>`).join('')}</div>`;
   const val=v[f.k]==null?'':v[f.k];let c;
   if(f.type==='select')c=`<select data-k="${f.k}">${f.options.map(o=>`<option value="${esc(o[0])}" ${String(val)===String(o[0])?'selected':''}>${esc(o[1])}</option>`).join('')}</select>`;
-  else c=`<input data-k="${f.k}" type="${f.type==='number'?'number':f.type==='date'?'date':'text'}" ${f.type==='number'?'inputmode="decimal"':''} value="${esc(val)}" placeholder="${esc(f.ph||'')}">`;
+  else c=`<input data-k="${f.k}" type="${f.type==='number'?'number':f.type==='date'?'date':f.type==='password'?'password':f.type==='email'?'email':'text'}" ${f.type==='email'?'autocomplete="email" autocapitalize="off"':f.type==='password'?'autocomplete="current-password"':f.type==='url'?'autocapitalize="off" autocorrect="off" spellcheck="false"':''} ${f.type==='number'?'inputmode="decimal"':''} value="${esc(val)}" placeholder="${esc(f.ph||'')}">`;
   return`<div class="f ${f.amt?'amt':''}"><label>${esc(f.label)}</label>${c}</div>`;
 }
 function renderSheet(){
@@ -2027,6 +2162,14 @@ document.addEventListener('click',e=>{
     if(!el.dataset.ok){el.dataset.ok=1;el.firstChild.textContent='本当に削除しますか？もう一度タップ';return}
     S=empty();save();tab='home';render()}
   else if(a==='import')openImport();
+  else if(a==='sbcfg')openSbCfg();
+  else if(a==='sblogin')openSbLogin();
+  else if(a==='sbnow'){SB.err='';sbSync(true).then(render)}
+  else if(a==='sbout'){if(!el.dataset.ok){el.dataset.ok=1;el.firstChild.textContent='ログアウトしますか？もう一度タップ（端末のデータは残ります）';return}
+    const at=SB.ses&&SB.ses.at;if(at)fetch(sbBase()+'/auth/v1/logout',{method:'POST',headers:{apikey:SB.key,Authorization:'Bearer '+at}}).catch(()=>{});SB.ses=null;SB.last=null;SB.dirty=false;sbStore();render()}
+  else if(a==='sbsql'){try{navigator.clipboard.writeText(SB_SQL).then(()=>{$('#msg').textContent='SQLをコピーしました。SupabaseのSQL Editorに貼り付けて「Run」を押してください。'},()=>{$('#msg').textContent='コピーできませんでした'})}catch(e){}}
+  else if(a==='sbprev'){if(!el.dataset.ok){el.dataset.ok=1;el.firstChild.textContent='今のデータと入れ替えますか？もう一度タップ';return}
+    try{const d=normState(JSON.parse(localStorage.getItem(SB_PREV)));if(d){localStorage.setItem(SB_PREV,JSON.stringify(S));S=d;save();render()}}catch(e){}}
   else if(a==='export'){
     const txt=JSON.stringify(S);
     try{navigator.clipboard.writeText(txt).then(()=>{try{localStorage.setItem('money-lastbackup',String(Date.now()))}catch(e){}$('#msg').textContent='コピーしました。メモアプリなどに貼り付けて保管できます。'},()=>{$('#msg').textContent='コピーできませんでした'})}catch(err){$('#msg').textContent='コピーできませんでした'}}
