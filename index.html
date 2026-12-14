@@ -501,12 +501,18 @@ window.addEventListener('pagehide',flushSave);
 window.addEventListener('online',()=>{try{render()}catch(e){}});window.addEventListener('offline',()=>{try{render()}catch(e){}});
 window.addEventListener('focus',reloadFromStore);
 function readSnap(s){if(!s)return null;try{const ex=typeof s.exists==='function'?s.exists():s.exists;if(ex===false)return null;return typeof s.data==='function'?s.data():s}catch(e){return null}}
+let sbFromLink=false;
 async function initStore(){
+try{const m=location.hash.match(/^#sb=(.+)$/);if(m){const o=JSON.parse(decodeURIComponent(escape(atob(decodeURIComponent(m[1])))));
+  if(o&&(/^https:\/\//.test(o.u)||/^http:\/\/(localhost|127\.0\.0\.1)[:/]/.test(o.u))&&o.k&&!/^sb_secret_/.test(o.k)){if(SB.url!==o.u){SB.ses=null;SB.last=null}SB.url=o.u;SB.key=o.k;SB.err='';sbStore();sbFromLink=true}
+  history.replaceState(null,'',location.pathname+location.search)}}catch(e){}
+
   try{if(window.claude&&claude.use)claude.use('sample').then(x=>{AI.sample=x}).catch(()=>{})}catch(e){}
   try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist()}catch(e){}
   try{const t=localStorage.getItem(LS);if(t){const d=JSON.parse(t);if(d&&d.v===2)S=d}}catch(e){}
   if(gen())save();
   render();
+  if(sbFromLink&&!sbReady()&&!inClaude()){tab='settings';render();openSbLogin()}
   try{
     if(!window.claude||!claude.use){setStatus('local');sbSync();return}
     const[db,user]=await Promise.all([claude.use('db'),claude.use('user')]);
@@ -627,6 +633,7 @@ function sbSection(){
   <div class="li"><div class="l"><div class="t">${on?esc(SB.ses.email||'ログイン中'):'状態'}</div><div class="s" id="sbstat">${sbStatusText()}</div></div></div>
   ${on?'':`<button class="li" data-a="sbsql"><span>① テーブル作成用のSQLをコピー</span></button>`}
   <button class="li" data-a="sbcfg"><span>${on?'':'② '}接続先（URLとキー）${SB.url&&SB.key?'　✓':''}</span></button>
+  ${SB.url&&SB.key?`<button class="li" data-a="sblink"><span>📱 ほかの端末で開くリンクを作る</span></button>`:''}
   ${on?`<button class="li" data-a="sbnow"><span>今すぐ同期</span></button><button class="li" data-a="sbout"><span>ログアウト</span></button>`:`<button class="li" data-a="sblogin"><span>③ ログイン・新規登録</span></button>`}
   ${(()=>{try{return localStorage.getItem(SB_PREV)}catch(e){return null}})()?`<button class="li" data-a="sbprev"><span>ひとつ前のデータに戻す</span></button>`:''}</div>
   <div class="note">データはSupabaseの、あなた専用の行に保存されます（ほかの人は読めない設定です）。電波がないときは端末内に保存し、つながったときに送ります。</div>`;
@@ -2176,6 +2183,8 @@ document.addEventListener('click',e=>{
     S=empty();save();tab='home';render()}
   else if(a==='import')openImport();
   else if(a==='sbcfg')openSbCfg();
+  else if(a==='sblink'){const link=location.origin+location.pathname+'#sb='+encodeURIComponent(btoa(unescape(encodeURIComponent(JSON.stringify({u:SB.url,k:SB.key})))));
+    openForm({title:'ほかの端末で開くリンク',vals:{},fields:()=>[{type:'info',html:'このリンクを、ほかの端末（PC・iPad・別のスマホ）で開いてください。接続先は自動で入るので、<b>メールとパスワードでログインするだけ</b>で同じデータが出ます。'},{type:'copybox',text:link},{type:'info',html:'リンクにパスワードは入っていません。ログインしないとデータは見られません。'}],save:()=>{}})}
   else if(a==='sblogin')openSbLogin();
   else if(a==='sbnow'){SB.err='';sbSync(true).then(render)}
   else if(a==='sbout'){if(!el.dataset.ok){el.dataset.ok=1;el.firstChild.textContent='ログアウトしますか？もう一度タップ（端末のデータは残ります）';return}
