@@ -1402,7 +1402,7 @@ function openTxn(id,mode,tpl){
   const v=ex?{type:ex.type,amount:ex.amount,date:ex.date,cat:ex.cat||S.cats[0]&&S.cats[0].id,pay:ex.card?'c:'+ex.card:'a:'+ex.acc,memo:ex.memo||'',tags:tagStr(ex.tags),newcat:'',newicon:'🏷️',loan:ex.loan||(S.loans[0]&&S.loans[0].id)}
     :{type:'expense',amount:'',date:today(),cat:S.cats[0]&&S.cats[0].id,pay:(lastPay&&payOpts().some(o=>o[0]===lastPay))?lastPay:(payOpts()[0]||[''])[0],memo:'',tags:'',newcat:'',newicon:'🏷️',loan:S.loans[0]&&S.loans[0].id};
   if(tpl&&!ex)Object.assign(v,tpl);
-  v.method=mode||'manual';v.payM=ex&&ex.payOv&&ex.payDate?ex.payDate:'';
+  v.method=mode||'manual';v.payM=ex&&ex.bill?(ex.payDate||ex.date):ex&&ex.payOv&&ex.payDate?ex.payDate:'';
   openForm({title:ex?'取引を編集':'取引を記録',vals:v,
     copy:ex&&ex.type!=='loanpay'?()=>{closeForm();openTxn(null,'manual',{type:ex.type,memo:ex.memo||'',amount:ex.amount,cat:ex.cat||v.cat,pay:v.pay,tags:tagStr(ex.tags)})}:null,
     fields:v=>{
@@ -1416,7 +1416,11 @@ function openTxn(id,mode,tpl){
         if(v.cat==='__new')f.push({k:'newicon',label:'アイコン（絵文字）',type:'emoji',dflt:'🏷️'},{k:'newcat',label:'カテゴリ名',type:'text',ph:'例：ペット'});
         f.push({k:'pay',label:'支払い方法（口座・カード）',type:'paychips',options:payOpts()});
         {const c=String(v.pay||'')[0]==='c'&&S.cards.find(x=>x.id===String(v.pay).slice(2));
-        if(c&&v.date&&!(ex&&ex.bill)){const st=stmtOf(c,v.date),ac=S.accounts.find(a=>a.id===c.acc)||mainAcc(),base=addM(st.key,c.offset==null?1:num(c.offset)),pdN=num(c.payDay)||27;
+        if(c&&ex&&ex.bill){if(v._lp!=null&&v.date!==v._ld)v.payM=v.date;else if(v._lp!=null&&v.payM!==v._lp)v.date=v.payM;v._lp=v.payM;v._ld=v.date;
+          const pdN=num(c.payDay)||27,cur=v.payM||ex.payDate||ex.date,cm=ymOf(cur),ac=S.accounts.find(a=>a.id===c.acc)||mainAcc();
+          const opts=[-2,-1,0,1,2,3].map(i=>{const m=addM(cm,i),d=i===0?cur:payDayStr(m,pdN);return[d,Number(m.slice(5))+'月分（'+mdLabel(d)+' 引き落とし）']});
+          f.push({k:'payM',label:'何月分の支払い',type:'select',options:opts},{type:'info',html:'💳 <b>'+dLabel(cur)+'</b> に'+(ac?esc(ac.name)+'から':'')+'引き落とし<br><span style="font-size:12px">'+esc(c.name)+'の支払い額（請求）です。月を変えると、その月の支払日に移ります</span>'})}
+        else if(c&&v.date&&!(ex&&ex.bill)){const st=stmtOf(c,v.date),ac=S.accounts.find(a=>a.id===c.acc)||mainAcc(),base=addM(st.key,c.offset==null?1:num(c.offset)),pdN=num(c.payDay)||27;
           const opts=[['','自動：'+Number(base.slice(5))+'月分（'+mdLabel(st.pay)+' 引き落とし）']];
           [-1,1,2,3].forEach(i=>{const m=addM(base,i),d=payDayStr(m,pdN);opts.push([d,Number(m.slice(5))+'月分（'+mdLabel(d)+' 引き落とし）'])});
           if(v.payM&&!opts.some(o=>o[0]===v.payM))opts.push([v.payM,Number(v.payM.slice(5,7))+'月分（'+mdLabel(v.payM)+' 引き落とし）']);
@@ -1443,6 +1447,7 @@ function openTxn(id,mode,tpl){
       const o={id:ex?ex.id:uid('t'),date:v.date,type:v.type,amount:amt,memo:v.memo.trim(),tags:v.type==='loanpay'?[]:parseTags(v.tags),cat:v.type==='expense'?v.cat:null,loan:v.type==='loanpay'?v.loan:null,
         acc:v.pay[0]==='a'?v.pay.slice(2):null,card:v.pay[0]==='c'&&v.type==='expense'?v.pay.slice(2):null};
       if(o.card&&!(ex&&ex.bill)){if(v.payM){o.payDate=v.payM;o.payOv=true}else{o.payOv=false;o.payDate=undefined}}
+      if(o.card&&ex&&ex.bill&&v.payM&&v.payM!==(ex.payDate||ex.date)){o.date=v.payM;o.payDate=v.payM;o.dateSet=true}
       {const L=dupsOf(o);if(L.length&&!v._dupOk){v._dupOk=true;return dupMsg(L)}}
       if(ex){if(o.cat&&o.cat!==ex.cat)o.catSet=true;if(ex.bill&&o.date!==ex.date)o.dateSet=true;Object.assign(ex,o);if(ex.src)ex.man=true}else S.txns.push(o);
     },
