@@ -1348,6 +1348,7 @@ function fieldHtml(f,v){
   if(f.type==='favs')return`<div class="dh" style="margin:0 4px 6px">よく使う（タップで入力）</div><div class="chips">${f.list.map((x,i)=>`<button data-favf="${i}">${esc(catIcon(x.cat))} ${esc(x.memo)}</button>`).join('')}</div>`;
   if(f.type==='emoji')return`<div class="f"><label>${esc(f.label||'アイコン')}</label><button type="button" class="emobtn" data-emok="${f.k}" aria-label="絵文字を選ぶ">${esc(v[f.k]||f.dflt||'🙂')}</button></div>`;
   if(f.type==='voice')return`<div class="voice"><textarea rows="3" data-voice="1" placeholder="話す・打つ・貼り付け　例：昨日 スーパーで3800円" aria-label="声・文章で入力">${esc((F&&F.voiceText)||'')}</textarea><button class="vb" data-vb="mic" aria-label="音声入力">🎤</button><button class="vb go" data-vb="go">反映</button></div>${nameChips('voice')}<div class="scanmsg" id="voicemsg"></div>`;
+  if(f.type==='memosug')return`<div id="memosug">${memoSugHtml(v)}</div>`;
   if(f.type==='paychips')return`<div class="dh" style="margin:0 4px 6px">${esc(f.label)}</div><div class="chips">${f.options.map(o=>`<button data-payk="${f.k}" data-v="${esc(o[0])}" class="${v[f.k]===o[0]?'on':''}">${o[0][0]==='c'?'💳':'🏧'} ${esc(o[1].replace('（カード）',''))}</button>`).join('')}</div>`;
   if(f.type==='preview')return`<div class="list"><div class="info" id="bulkprev">${f.html}</div></div>`;
   if(f.type==='copybox')return`<textarea class="area" id="copybox" rows="6" readonly style="font-size:12px">${esc(f.text)}</textarea><button type="button" class="btn" data-copybox="1" style="width:100%;margin:8px 0 0">📋 コピーする</button><div id="copymsg" class="note" style="text-align:center;font-weight:600"></div>`;
@@ -1363,7 +1364,7 @@ function fieldHtml(f,v){
 function renderSheet(){
   const fs=F.fields(F.vals);let body='',grp='';
   const flush=()=>{if(grp)body+=`<div class="list">${grp}</div>`;grp=''};
-  fs.forEach(f=>{if(f.type==='seg'||f.type==='info'||f.type==='chips'||f.type==='scan'||f.type==='voice'||f.type==='paychips'||f.type==='area'||f.type==='preview'||f.type==='favs'){flush();body+=f.type==='info'?`<div class="list">${fieldHtml(f,F.vals)}</div>`:fieldHtml(f,F.vals)}else grp+=fieldHtml(f,F.vals)});
+  fs.forEach(f=>{if(f.type==='seg'||f.type==='info'||f.type==='chips'||f.type==='scan'||f.type==='voice'||f.type==='paychips'||f.type==='area'||f.type==='preview'||f.type==='favs'||f.type==='memosug'){flush();body+=f.type==='info'?`<div class="list">${fieldHtml(f,F.vals)}</div>`:fieldHtml(f,F.vals)}else grp+=fieldHtml(f,F.vals)});
   flush();
   $('#sheet').innerHTML=deco(`<div class="backdrop" data-close="1"></div><div class="sheet" role="dialog" aria-label="${esc(F.title)}"><div class="sh-h"><button data-close="1">キャンセル</button><b>${esc(F.title)}</b><button class="pri" data-save="1">保存</button></div><div class="sh-b">${body}<div class="err" id="err"></div>${F.copy?`<button class="btn" data-copy="1" style="margin-bottom:10px">この内容でもう1件記録（コピー）</button>`:''}${F.del?`<button class="btn danger delbtn" data-del="1">削除</button>`:''}</div></div>`);
 }
@@ -1372,6 +1373,29 @@ const mainFirst=()=>{const m=mainAcc();return m?[m,...S.accounts.filter(a=>a!==m
 const accOpts=()=>mainFirst().map(a=>[a.id,a.name]);
 const payOpts=()=>[...mainFirst().map(a=>['a:'+a.id,a.name]),...S.cards.map(c=>['c:'+c.id,c.name+'（カード）'])];
 
+/* メモの候補：今までの記録から。選ぶと、前回のカテゴリ・支払い方法・タグ（金額がいつも同じなら金額も）を入れる */
+function memoIndex(type){const m=new Map();S.txns.forEach(x=>{const k=(x.memo||'').trim();if(!k||x.type!==type||x.src||x.bill)return;const o=m.get(k)||{n:0,list:[]};o.n++;o.list.push(x);m.set(k,o)});
+  m.forEach(o=>o.list.sort((a,b)=>a.date<b.date?1:a.date>b.date?-1:0));return m}
+const kanaN=t=>String(t||'').toLowerCase().replace(/[\u30a1-\u30f6]/g,c=>String.fromCharCode(c.charCodeAt(0)-0x60)).replace(/\s+/g,'');
+function memoSugHtml(v){
+  if(!F||F._noMemoSug||v.type==='loanpay')return'';
+  const q=kanaN(v.memo),idx=memoIndex(v.type);
+  let L=[...idx.entries()].filter(([k])=>k!==String(v.memo||'').trim()&&(!q||kanaN(k).includes(q)));
+  L.sort((a,b)=>(q&&kanaN(a[0]).startsWith(q)?0:1)-(q&&kanaN(b[0]).startsWith(q)?0:1)||b[1].n-a[1].n||(a[1].list[0].date<b[1].list[0].date?1:-1));
+  L=L.slice(0,6);if(!L.length)return'';
+  return`<div class="dh" style="margin:0 4px 6px">${q?'今までのメモから':'よく使うメモ'}（タップで前回の内容も入ります）</div><div class="chips">${L.map(([k,o])=>{const x=o.list[0],pm=x.card?(S.cards.find(c=>c.id===x.card)||{}).name:(S.accounts.find(a=>a.id===x.acc)||{}).name;return`<button data-memo="${esc(k)}">${esc(k)}<span style="opacity:.6;font-size:11px"> ${pm?esc(pm):''}</span></button>`}).join('')}</div>`;
+}
+function applyMemoLink(v){
+  const o=memoIndex(v.type).get(String(v.memo||'').trim());if(!o)return false;
+  const x=o.list[0];
+  if(v.type==='expense'&&x.cat&&S.cats.some(c=>c.id===x.cat))v.cat=x.cat;
+  const pv=x.card?'c:'+x.card:x.acc?'a:'+x.acc:null;
+  if(pv&&(v.type==='expense'?payOpts():accOpts().map(q=>['a:'+q[0]])).some(q=>q[0]===pv))v.pay=pv;
+  if(!String(v.tags||'').trim()&&x.tags&&x.tags.length)v.tags=tagStr(x.tags);
+  const last3=o.list.slice(0,3).map(y=>num(y.amount));
+  if(!num(v.amount)&&last3.length&&last3.every(a=>a===last3[0]))v.amount=last3[0];
+  F._memoFrom=x.date;return true;
+}
 function openTxn(id,mode,tpl){
   const ex=id&&S.txns.find(x=>x.id===id);
   const lastPay=S.txns.length?(S.txns[S.txns.length-1].card?'c:'+S.txns[S.txns.length-1].card:'a:'+S.txns[S.txns.length-1].acc):null;
@@ -1400,6 +1424,8 @@ function openTxn(id,mode,tpl){
         f.push({k:'loan',label:'ローン',type:'select',options:S.loans.map(l=>[l.id,l.name])},{k:'pay',label:'引き落とし口座',type:'paychips',options:accOpts().map(o=>['a:'+o[0],o[1]])});
       }
       f.push({k:'date',label:'日付',type:'date'},{k:'memo',label:'メモ',type:'text',ph:'任意'});
+      if(!ex&&v.type!=='loanpay')f.push({type:'memosug'});
+      if(F&&F._memoFrom&&!ex)f.push({type:'info',html:'<span style="font-size:12px">🔗 '+mdLabel(F._memoFrom)+'の「'+esc(v.memo)+'」と同じ内容を入れました（変えられます）</span>'});
       if(v.type!=='loanpay'){f.push({k:'tags',label:'タグ',type:'text',ph:'#旅行 #仕事'});const at=allTags();if(at.length)f.push({type:'chips',tags:at.slice(0,24).map(x=>x.t),sel:parseTags(v.tags)})}
       return f;
     },
@@ -2119,7 +2145,8 @@ document.addEventListener('click',e=>{
   const sh=e.target.closest('#sheet');
   if(sh&&F){
     const b=e.target.closest('button');if(!b&&!e.target.dataset.close)return;
-    const el=e.target.closest('[data-close],[data-save],[data-del],[data-seg],[data-tag],[data-vb],[data-payk]');if(!el)return;
+    const el=e.target.closest('[data-close],[data-save],[data-del],[data-seg],[data-tag],[data-vb],[data-payk],[data-memo]');if(!el)return;
+    if(el.dataset.memo!=null){const mm=el.dataset.memo;try{const ae=document.activeElement;if(ae&&ae.blur&&ae!==document.body)ae.blur()}catch(x){}F.vals.memo=mm;F._memoFrom=null;applyMemoLink(F.vals);renderSheet();return}
     if(el.dataset.payk){F.vals[el.dataset.payk]=el.dataset.v;renderSheet();return}
     if(el.dataset.vb){if(el.dataset.vb==='mic')startMic();else applyVoice((F&&F.voiceText)||'');return}
     if(el.dataset.tag){const ts=parseTags(F.vals.tags),k=ts.indexOf(el.dataset.tag);if(k>=0)ts.splice(k,1);else ts.push(el.dataset.tag);F.vals.tags=tagStr(ts);renderSheet();return}
@@ -2211,10 +2238,11 @@ document.addEventListener('toggle',e=>{const d=e.target;if(d&&d.dataset&&d.datas
 document.addEventListener('change',e=>{const el=e.target;if(!el||!el.dataset||el.dataset.fixamt==null)return;
   const r=S.recs.find(x=>x.id===el.dataset.fixamt);if(!r)return;const v=num(el.value);if(!(v>0)){el.value=num(r.amount);return}
   r.amount=v;const t=today();S.txns.forEach(x=>{if(x.src===r.id&&!x.man&&x.date>t)x.amount=v});save();render()});
+document.addEventListener('pointerdown',e=>{if(e.target.closest&&e.target.closest('[data-memo]'))e.preventDefault()},true);
 document.addEventListener('input',e=>{
   const el=e.target;
   if(el.dataset.abk!=null){abkText=el.value;const pe=$('#abkprev');if(pe){const it=parseAssetText(abkText);pe.innerHTML=deco(it.length?it.map(describeAsset).join('<br>'):'書くと、ここに読み取り結果が出ます（銀行・ローン・カード・固定費）')}return}
-  if(F&&el.dataset.k){F.vals[el.dataset.k]=el.type==='checkbox'?el.checked:el.value;if(F.onInput)F.onInput(F.vals)}
+  if(F&&el.dataset.k){F.vals[el.dataset.k]=el.type==='checkbox'?el.checked:el.value;if(F.onInput)F.onInput(F.vals);if(el.dataset.k==='memo'){F._memoFrom=null;const ms=document.getElementById('memosug');if(ms)ms.innerHTML=memoSugHtml(F.vals)}}
   else if(F&&el.dataset.voice!=null){F.voiceText=el.value}
   else if(el.dataset.apikey!=null){try{localStorage.setItem(KEYLS,el.value.trim())}catch(err){}}
   else if(el.dataset.cat){const c=S.cats.find(x=>x.id===el.dataset.cat);if(c){c.name=el.value;save()}}
@@ -2226,7 +2254,8 @@ document.addEventListener('change',e=>{
   const el=e.target;
   if(el.dataset.chscan!=null){const fs=Array.from(el.files||[]);el.value='';if(!fs.length)return;closeForm();openTxn(null,'photo');handleScan(fs);return}
   if(el.dataset.scan){handleScan(el.files);el.value='';return}
-  if(F&&el.dataset.k){F.vals[el.dataset.k]=el.type==='checkbox'?el.checked:el.value;if(el.dataset.k==='cat'||(F.title==='カードの支払い額を追加'&&el.dataset.k==='card')||(el.dataset.k==='date'&&String(F.vals.pay||'')[0]==='c'))renderSheet();return}
+  if(F&&el.dataset.k){F.vals[el.dataset.k]=el.type==='checkbox'?el.checked:el.value;if(el.dataset.k==='memo'&&document.getElementById('memosug')&&!F._memoFrom&&applyMemoLink(F.vals)){renderSheet();return}
+    if(el.dataset.k==='cat'||(F.title==='カードの支払い額を追加'&&el.dataset.k==='card')||(el.dataset.k==='date'&&String(F.vals.pay||'')[0]==='c'))renderSheet();return}
   if(!F&&el.dataset.tagname!=null){
     const old=el.dataset.tagname,nw=parseTags(el.value)[0];
     if(nw&&nw!==old){const fix=a=>{if(!a||!a.includes(old))return a;const r=a.map(t=>t===old?nw:t);return r.filter((t,i)=>r.indexOf(t)===i)};S.txns.forEach(x=>{x.tags=fix(x.tags)});S.recs.forEach(r=>{r.tags=fix(r.tags)});if(tf===old)tf=nw;save()}
