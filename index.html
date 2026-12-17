@@ -1168,13 +1168,13 @@ function quickBox(){
 function depositsOf(){
   const out=[];
   S.txns.forEach(x=>{if(x.type==='income'&&x.acc&&S.accounts.some(a=>a.id===x.acc))out.push({date:x.date,acc:x.acc,amt:x.amount,label:x.memo||'入金',kind:'income'})});
-  S.accounts.forEach(a=>(a.log||[]).forEach(l=>out.push({date:l.date,acc:a.id,amt:l.amt,label:l.tr?l.memo:(l.amt>0?'残高に追加':'残高から出金')+(l.memo?'（'+l.memo+'）':''),kind:l.tr?'tr':'adjust'})));
+  S.accounts.forEach(a=>(a.log||[]).forEach(l=>out.push({date:l.date,acc:a.id,amt:l.amt,fix:l.fix,label:l.tr?l.memo:(l.amt>0?'残高に追加':'残高から出金')+(l.memo?'（'+l.memo+'）':''),kind:l.tr?'tr':'adjust'})));
   return out.sort((a,b)=>a.date<b.date?1:a.date>b.date?-1:0);
 }
 function depositsCard(){
   const t=today(),rows=depositsOf().filter(r=>r.date<=t).slice(0,60);
   if(!rows.length)return'';
-  const line=r=>{const a=S.accounts.find(x=>x.id===r.acc)||{name:'口座'};return`<div class="li"><span class="ic">${r.kind==='income'?'💰':r.kind==='tr'?'⇄':'👛'}</span><div class="l"><div class="t">${esc(r.label)}</div><div class="s">${mdLabel(r.date)} ・ ${esc(a.name)}</div></div><div class="r ${r.amt>0?'pos':''}">${r.amt>0?'+':'−'}${yen(Math.abs(r.amt))}</div></div>`};
+  const line=r=>{const a=S.accounts.find(x=>x.id===r.acc)||{name:'口座'};return`<div class="li"><span class="ic">${r.kind==='income'?'💰':r.fix?'✎':r.kind==='tr'?'⇄':'👛'}</span><div class="l"><div class="t">${esc(r.label)}</div><div class="s">${mdLabel(r.date)} ・ ${esc(a.name)}</div></div><div class="r ${r.amt>0?'pos':''}">${r.amt>0?'+':'−'}${yen(Math.abs(r.amt))}</div></div>`};
   const tot=L=>{const i=L.filter(r=>r.amt>0).reduce((x,r)=>x+r.amt,0),o=L.filter(r=>r.amt<0).reduce((x,r)=>x-r.amt,0);return'入金 '+yen(i)+(o?' ／ 出金 '+yen(o):'')};
   return secBox('dep','🏧 銀行への入金・追加の履歴',rows.length+'件',monthGroups(rows,r=>r.date,line,tot));
 }
@@ -1190,7 +1190,7 @@ function assetsV(){
   const T=totals();
   let h=head('資産',yen(T.net))+`<button class="btn" data-a="tab:achart" style="margin-bottom:10px;width:100%">🥧 資産の円グラフを見る</button><button class="btn" data-a="tab:nw" style="margin-bottom:10px;width:100%">📈 月末の純資産の推移を見る</button>`+quickBox();
   h+=stlCard();
-  h+=`<div class="sec">口座・現金<button data-a="acc:new">追加</button></div><div class="list">${S.accounts.map(a=>`<button class="li" data-a="acc:${a.id}"><span class="ic">${esc(a.icon||'🏧')}</span><div class="l"><div class="t">${esc(a.name)}${a.main?' <span class="s">（メイン）</span>':''}</div></div><div class="r">${yen(shownBal(a))}${pendOf(a)?`<div class="s">月末に反映 ${pendOf(a)<0?'−':'＋'}${yen(Math.abs(pendOf(a)))}</div>`:''}</div></button>`).join('')}</div><div style="display:flex;gap:8px;margin-top:10px"><button class="btn" data-a="baladd" style="flex:1;margin:0">＋ 入金・出金</button><button class="btn" data-a="xfer" style="flex:1;margin:0">⇄ 口座間で送金</button></div>`;
+  h+=`<div class="sec">口座・現金<button data-a="acc:new">追加</button></div><div class="list">${S.accounts.map(a=>`<button class="li" data-a="acc:${a.id}"><span class="ic">${esc(a.icon||'🏧')}</span><div class="l"><div class="t">${esc(a.name)}${a.main?' <span class="s">（メイン）</span>':''}</div></div><div class="r">${yen(shownBal(a))}${pendOf(a)?`<div class="s">月末に反映 ${pendOf(a)<0?'−':'＋'}${yen(Math.abs(pendOf(a)))}</div>`:''}</div></button>`).join('')}</div><div style="display:flex;gap:8px;margin-top:10px"><button class="btn" data-a="baladd" style="flex:1;margin:0;padding-left:4px;padding-right:4px">＋ 入金・出金</button><button class="btn" data-a="xfer" style="flex:1;margin:0;padding-left:4px;padding-right:4px">⇄ 送金</button><button class="btn" data-a="balfix" style="flex:1;margin:0;padding-left:4px;padding-right:4px">✎ 修正</button></div>`;
   h+=`<div class="sec">クレジットカード<span><button data-a="cardbill">＋ 支払い額</button> <button data-a="cardfix">＋ カード払いの固定費</button> <button data-a="card:new">追加</button></span></div>`;
   h+=S.cards.length?`<div class="list">${S.cards.map(c=>{const i=cardInfo(c),cy=cardCycle(c);return`<button class="li" data-a="card:${c.id}"><span class="ic">${esc(c.icon||'💳')}</span><div class="l"><div class="t">${esc(c.name)}</div><div class="s">${cardRule(c)}</div><div class="s">次の締め日 ${mdLabel(cy.closeDate)}（${cy.days>0?'あと'+cy.days+'日':'今日'}）・今回の利用 ${yen(cy.use)}</div><div class="s">${i.next?'次回の引き落とし '+mdLabel(i.next.pay)+' '+yen(i.next.total):'引き落とし予定なし'}</div></div><div class="r">${yen(i.unpaid)}<div class="s">未払い</div></div></button>`}).join('')}</div>`:`<div class="note">カードを追加すると、締め日・引き落とし日に合わせて未払い額を自動計算します。</div>`;
   {const fx=S.recs.filter(r=>!r.card).sort((a,b)=>num(a.day)-num(b.day));
@@ -1420,6 +1420,17 @@ function addToBalance(a,delta,memo){
   if(a.conf!=null)a.conf=num(a.conf)+delta;a.log=(a.log||[]);a.log.unshift({date:today(),amt:delta,memo:memo||''});a.log=a.log.slice(0,300);
 }
 /* 口座間の送金：送った口座から減らし、受け取った口座に足す（すぐ反映） */
+/* 残高の修正：銀行アプリの実際の残高に合わせる（収入・支出には数えない） */
+function openBalFix(id){
+  if(!S.accounts.length)return;
+  const f=(id&&S.accounts.find(a=>a.id===id))||mainAcc()||S.accounts[0];
+  openForm({title:'残高を修正',vals:{acc:f.id,amount:''},
+    fields:v=>{const a=S.accounts.find(x=>x.id===v.acc);return[{k:'acc',label:'口座',type:'select',options:accOpts()},{type:'info',html:a?('いまアプリに出ている残高：<b>'+yen(shownBal(a))+'</b>'):''},{k:'amount',label:'正しい残高（銀行アプリの金額）',type:'number',ph:'0'},{type:'info',html:'保存すると、残高がこの金額になります。差額は収入・支出には数えず、履歴に「残高を修正」と残ります。'}]},
+    save:v=>{const a=S.accounts.find(x=>x.id===v.acc);if(!a)return'口座を選んでください';
+      if(v.amount===''||v.amount==null||isNaN(Number(v.amount)))return'正しい残高を入力してください';
+      const before=shownBal(a),n=num(v.amount);if(n===before)return'いまの残高と同じです';
+      setBal(a,n);a.log=a.log||[];a.log.unshift({date:today(),amt:n-before,memo:'残高を修正（'+yen(before)+' → '+yen(n)+'）',tr:1,fix:1});a.log=a.log.slice(0,300)}});
+}
 function openTransfer(){
   if(S.accounts.length<2){openForm({title:'口座が1つだけです',vals:{},fields:()=>[{type:'info',html:'送金するには、口座を2つ以上登録してください。'}],save:()=>'口座を2つ以上登録してください'});return}
   const f=mainAcc()||S.accounts[0],t=S.accounts.find(a=>a.id!==f.id);
@@ -2151,6 +2162,7 @@ document.addEventListener('click',e=>{
   else if(a==='apie'){apie=arg;render()}
   else if(a==='baladd'){openBalAdd()}
   else if(a==='xfer'){openTransfer()}
+  else if(a==='balfix'){openBalFix()}
   else if(a==='trendm'){mon=arg;tab='pay';render()}
   else if(a==='cmpm'){mon=arg;render()}
   else if(a==='fv'){flowView=arg;render()}
