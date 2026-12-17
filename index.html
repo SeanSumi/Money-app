@@ -1418,7 +1418,7 @@ function openTxn(id,mode,tpl){
         {const c=String(v.pay||'')[0]==='c'&&S.cards.find(x=>x.id===String(v.pay).slice(2));
         if(c&&ex&&ex.bill){if(v._lp!=null&&v.date!==v._ld)v.payM=v.date;else if(v._lp!=null&&v.payM!==v._lp)v.date=v.payM;v._lp=v.payM;v._ld=v.date;
           const pdN=num(c.payDay)||27,cur=v.payM||ex.payDate||ex.date,cm=ymOf(cur),ac=S.accounts.find(a=>a.id===c.acc)||mainAcc();
-          const opts=[-2,-1,0,1,2,3].map(i=>{const m=addM(cm,i),d=i===0?cur:payDayStr(m,pdN);return[d,Number(m.slice(5))+'月分（'+mdLabel(d)+' 引き落とし）']});
+          const opts=payMonthOpts(c,ex.payDate||ex.date,2,3,true);if(!opts.some(o=>o[0]===cur))opts.push([cur,Number(cur.slice(5,7))+'月分（'+mdLabel(cur)+' 引き落とし）']);
           f.push({k:'payM',label:'何月分の支払い',type:'select',options:opts},{type:'info',html:'💳 <b>'+dLabel(cur)+'</b> に'+(ac?esc(ac.name)+'から':'')+'引き落とし<br><span style="font-size:12px">'+esc(c.name)+'の支払い額（請求）です。月を変えると、その月の支払日に移ります</span>'})}
         else if(c&&v.date&&!(ex&&ex.bill)){const st=stmtOf(c,v.date),ac=S.accounts.find(a=>a.id===c.acc)||mainAcc(),base=addM(st.key,c.offset==null?1:num(c.offset)),pdN=num(c.payDay)||27;
           const opts=[['','自動：'+Number(base.slice(5))+'月分（'+mdLabel(st.pay)+' 引き落とし）']];
@@ -1431,7 +1431,7 @@ function openTxn(id,mode,tpl){
         if(String(v.pay||'')[0]!=='a'&&mainAcc())v.pay='a:'+mainAcc().id;
         f.push({k:'loan',label:'ローン',type:'select',options:S.loans.map(l=>[l.id,l.name])},{k:'pay',label:'引き落とし口座',type:'paychips',options:accOpts().map(o=>['a:'+o[0],o[1]])});
       }
-      f.push({k:'date',label:'日付',type:'date'},{k:'memo',label:'メモ',type:'text',ph:'任意'});
+      if(!(ex&&ex.bill&&ex.card&&String(v.pay||'')[0]==='c'))f.push({k:'date',label:'日付',type:'date'});f.push({k:'memo',label:'メモ',type:'text',ph:'任意'});
       if(!ex&&v.type!=='loanpay')f.push({type:'memosug'});
       if(F&&F._memoFrom&&!ex)f.push({type:'info',html:'<span style="font-size:12px">🔗 '+mdLabel(F._memoFrom)+'の「'+esc(v.memo)+'」と同じ内容を入れました（変えられます）</span>'});
       if(v.type!=='loanpay'){f.push({k:'tags',label:'タグ',type:'text',ph:'#旅行 #仕事'});const at=allTags();if(at.length)f.push({type:'chips',tags:at.slice(0,24).map(x=>x.t),sel:parseTags(v.tags)})}
@@ -1490,6 +1490,10 @@ function openBalAdd(id){
     save:v=>{const a=S.accounts.find(x=>x.id===v.acc);if(!a)return'口座を選んでください';const n=num(v.amount);if(!(n>0))return'金額を入力してください';addToBalance(a,v.dir==='out'?-n:n,v.memo)}});
 }
 /* カレンダーの「変更」：その日の支払いを、日付・金額ごと変えられる */
+/* カードの引き落としを「何月分」で選ぶ：その月のカードの支払日（土日祝は次の平日） */
+function payMonthOpts(c,center,before,after,keep){const pdN=num(c.payDay)||27,cm=ymOf(center),o=[];
+  for(let i=-before;i<=after;i++){const m=addM(cm,i),d=(i===0&&keep)?center:payDayStr(m,pdN);o.push([d,Number(m.slice(5))+'月分（'+mdLabel(d)+' 引き落とし）'])}
+  return o}
 function openPayChange(p){
   if(!p)return;
   const[kind,id]=String(p.act).split(':');
@@ -1500,7 +1504,7 @@ function openPayChange(p){
   const inStmt=()=>S.txns.filter(x=>x.type==='expense'&&x.card===c.id&&(((x.bill||x.payOv)&&x.payDate)?x.payDate:stmtOf(c,x.date).pay)===p.date);
   const list=inStmt();
   openForm({title:c.name+' の支払いを変更',vals:{pay:p.date,amount:p.amount},
-    fields:()=>[{k:'pay',label:'引き落とし日',type:'date'},{k:'amount',label:'支払い額',type:'number',ph:'0'},{type:'info',html:'この支払い（'+list.length+'件）の引き落とし日と金額を変えます。<br>カードの締め日・支払日の設定を変えたいときは、資産タブのカードから編集してください。'}],
+    fields:()=>[{k:'pay',label:'何月分の支払い',type:'select',options:payMonthOpts(c,p.date,2,3,true)},{k:'amount',label:'支払い額',type:'number',ph:'0'},{type:'info',html:'この支払い（'+list.length+'件）の引き落とし日と金額を変えます。<br>カードの締め日・支払日の設定を変えたいときは、資産タブのカードから編集してください。'}],
     save:v=>{
       if(!v.pay)return'引き落とし日を入れてください';
       const n=num(v.amount);if(!(n>0))return'支払い額を入力してください';
@@ -1519,7 +1523,7 @@ function openCardBill(id){
   const dflt=c=>{const i=cardInfo(c);return i.next?i.next.pay:cardCycle(c).pay};
   openForm({title:'カードの支払い額を追加',vals:{card:c0.id,pay:dflt(c0),amount:'',memo:'',_c:c0.id},
     fields:v=>{if(v.card!==v._c){const c=S.cards.find(x=>x.id===v.card);if(c)v.pay=dflt(c);v._c=v.card}
-      return[{k:'card',label:'カード',type:'select',options:S.cards.map(c=>[c.id,c.name])},{k:'pay',label:'引き落とし日',type:'date'},{k:'amount',label:'支払い額',type:'number',ph:'0'},{k:'memo',label:'メモ（任意）',type:'text',ph:'例：10月分'},{type:'info',html:'この引き落とし日の請求額として、カードの未払いに加えます。締め日・引き落とし日は、カードの設定から自動で判定します。'}]},
+      return[{k:'card',label:'カード',type:'select',options:S.cards.map(c=>[c.id,c.name])},{k:'pay',label:'何月分の支払い',type:'select',options:(()=>{const c=S.cards.find(x=>x.id===v.card)||c0;return payMonthOpts(c,v.pay||dflt(c),2,4,true)})()},{k:'amount',label:'支払い額',type:'number',ph:'0'},{k:'memo',label:'メモ（任意）',type:'text',ph:'例：10月分'},{type:'info',html:'この引き落とし日の請求額として、カードの未払いに加えます。締め日・引き落とし日は、カードの設定から自動で判定します。'}]},
     save:v=>{const c=S.cards.find(x=>x.id===v.card);if(!c)return'カードを選んでください';const n=num(v.amount);if(!(n>0))return'支払い額を入力してください';if(!v.pay)return'引き落とし日を入れてください';
       const o=({id:uid('t'),date:v.pay,payDate:v.pay,type:'expense',amount:n,memo:(v.memo||c.name+' 支払い額'),tags:[],cat:cardCatId()||otherCatId(),acc:null,card:c.id,man:true,bill:true});{const L=dupsOf(o);if(L.length&&!v._dupOk){v._dupOk=true;return dupMsg(L)}}S.txns.push(o)}});
 }
