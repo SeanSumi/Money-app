@@ -1491,7 +1491,7 @@ function openAcc(id){
     fields:()=>[{k:'icon',type:'emoji',dflt:'🏧'},{k:'name',label:'名前',type:'text',ph:'例：普通預金'},{k:'bal',label:'現在の残高',type:'number',ph:'0'},{k:'main',label:'メイン口座（給与の入金先・引き落としの標準）',type:'check'},...(ex?[{k:'add',label:'残高に追加する金額（マイナスで減らす）',type:'number',ph:'例：50000'}]:[]),...(ex&&(ex.log||[]).length?[{type:'info',html:'最近の追加：'+ex.log.slice(0,3).map(l=>mdLabel(l.date)+' '+(l.amt>0?'+':'−')+yen(Math.abs(l.amt))+(l.memo?'（'+esc(l.memo)+'）':'')).join('、')}]:[]),{type:'info',html:'実際の残高を入れると、以降の取引で増減します。ズレたときはここで合わせ直せます。'}],
     save:v=>{if(!v.name.trim())return'名前を入力してください';
       if(v.main)S.accounts.forEach(a=>{a.main=false});
-      if(ex){ex.name=v.name.trim();ex.icon=v.icon;ex.main=!!v.main;if(num(v.bal)!==shownBal(ex))setBal(ex,v.bal);if(num(v.add))addToBalance(ex,num(v.add),'')}
+      if(ex){ex.name=v.name.trim();ex.icon=v.icon;ex.main=!!v.main;if(num(v.bal)!==shownBal(ex)){const before=shownBal(ex),n=num(v.bal);setBal(ex,n);ex.log=ex.log||[];ex.log.unshift({date:today(),amt:n-before,memo:'残高を修正（'+yen(before)+' → '+yen(n)+'）',tr:1,fix:1});ex.log=ex.log.slice(0,300)}if(num(v.add))addToBalance(ex,num(v.add),'')}
       else S.accounts.push({id:uid('a'),name:v.name.trim(),icon:v.icon,main:!!v.main,opening:num(v.bal),conf:num(v.bal),confDate:today()})},
     del:ex?()=>{if(S.txns.some(x=>x.acc===ex.id)||S.cards.some(c=>c.acc===ex.id)||S.loans.some(l=>l.acc===ex.id)||S.recs.some(r=>r.acc===ex.id))return'この口座を使った取引や設定があるため削除できません';S.accounts=S.accounts.filter(a=>a.id!==ex.id)}:null});
 }
