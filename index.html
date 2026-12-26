@@ -849,7 +849,7 @@ function nwChart(rows){
 function trendRows(n,end){
   const cur=end||ymOf(today()),sum=a=>a.reduce((x,p)=>x+p.amount,0),out=[];
   for(let i=n-1;i>=0;i--){const m=addM(cur,-i),all=paymentsOf(m);
-    const inc=all.filter(p=>p.kind==='income'),side=sum(inc.filter(p=>p.side)),income=sum(inc),exp=sum(all.filter(p=>p.kind!=='income'&&p.kind!=='other'));
+    const inc=all.filter(p=>p.kind==='income'&&(p.side||isSal(p))),side=sum(inc.filter(p=>p.side)),income=sum(inc),exp=sum(all.filter(p=>p.kind!=='income'&&p.kind!=='other'));
     out.push({ym:m,income,side,exp,diff:income-exp})}
   return out;
 }
@@ -1237,7 +1237,7 @@ let flowView='both';
 /* 収入だけ・支出だけを、月ごとに積み上げ棒で比べる */
 function splitRows(n,end,kind){
   const out=[];for(let i=n-1;i>=0;i--){const m=addM(end,-i),all=paymentsOf(m),sm=a=>a.reduce((x,p)=>x+p.amount,0);
-    const parts=kind==='inc'?[{l:'給与',c:'var(--pos)',v:sm(all.filter(isSal))},{l:'その他の収入',c:'#84cc16',v:sm(all.filter(p=>p.kind==='income'&&!p.side&&!isSal(p)))},{l:'副業',c:'#14b8a6',v:sm(all.filter(p=>p.kind==='income'&&p.side))}]
+    const parts=kind==='inc'?[{l:'給与',c:'var(--pos)',v:sm(all.filter(isSal))},{l:'副業',c:'#14b8a6',v:sm(all.filter(p=>p.kind==='income'&&p.side))}]
       :[{l:'カード',c:'#2f6fd0',v:sm(all.filter(p=>p.kind==='card'))},{l:'ローン',c:'#8b5cf6',v:sm(all.filter(p=>p.kind==='loan'))},{l:'固定費',c:'#f59e0b',v:sm(all.filter(p=>p.kind==='fixed'))}];
     out.push({ym:m,parts,tot:sm(parts.map(x=>({amount:x.v})))})}
   return out;
@@ -1261,9 +1261,9 @@ function splitTable(rows,sel,kind){
 }
 function payV(){
   if(!S.accounts.length)return onboarding();
-  const all=paymentsOf(mon).filter(p=>p.kind!=='other'),sum=a=>a.reduce((x,p)=>x+p.amount,0);
+  const all=paymentsOf(mon).filter(p=>p.kind!=='other'&&(p.kind!=='income'||p.side||isSal(p))),sum=a=>a.reduce((x,p)=>x+p.amount,0);
   const inc=all.filter(p=>p.kind==='income'),pays=all.filter(p=>p.kind!=='income');
-  const sideInc=sum(inc.filter(p=>p.side)),salInc=sum(inc.filter(isSal)),otherInc=sum(inc.filter(p=>!p.side&&!isSal(p)));
+  const sideInc=sum(inc.filter(p=>p.side)),salInc=sum(inc.filter(isSal));
   const income=sum(inc),payTotal=sum(pays),payPlan=sum(pays.filter(p=>!p.done)),diff=income-payTotal;
   const rows=trendRows(6,mon),cur=rows[rows.length-1],prev=rows[rows.length-2];
   const q=pctOf(cur),dPrev=prev?diff-prev.diff:null;
@@ -1285,13 +1285,12 @@ function payV(){
   <div class="list" style="padding:12px 14px">${stackBar(['card','loan','fixed'].map(k=>({l:KINDS[k],v:sum(pays.filter(p=>p.kind===k)),c:COL[k]})),payTotal)}
   ${['card','loan','fixed'].map(k=>{const v=sum(pays.filter(p=>p.kind===k));return`<button data-a="pf:${k}" style="all:unset;cursor:pointer;display:flex;align-items:center;gap:8px;width:100%;padding:7px 0;border-top:1px solid var(--line)"><span style="width:10px;height:10px;border-radius:3px;background:${COL[k]}"></span><span style="flex:1">${KINDS[k]}</span><span class="s" style="color:var(--mute);font-size:12px;width:40px;text-align:right">${payTotal?Math.round(v/payTotal*100):0}%</span><b style="min-width:92px;text-align:right">${yen(v)}</b></button>`}).join('')}</div>
   <div class="sec">収入の内訳</div>
-  <div class="list" style="padding:12px 14px">${stackBar([{l:'給与',v:salInc,c:'var(--pos)'},{l:'その他の収入',v:otherInc,c:'#84cc16'},{l:'副業',v:sideInc,c:'#14b8a6'}],income)}
+  <div class="list" style="padding:12px 14px">${stackBar([{l:'給与',v:salInc,c:'var(--pos)'},{l:'副業',v:sideInc,c:'#14b8a6'}],income)}
   <button data-a="pf:salary" style="all:unset;cursor:pointer;display:flex;align-items:center;gap:8px;width:100%;padding:7px 0;border-top:1px solid var(--line)"><span style="width:10px;height:10px;border-radius:3px;background:var(--pos)"></span><span style="flex:1">給与</span><b class="pos">${yen(salInc)}</b></button>
-  <button data-a="pf:income" style="all:unset;cursor:pointer;display:flex;align-items:center;gap:8px;width:100%;padding:7px 0;border-top:1px solid var(--line)"><span style="width:10px;height:10px;border-radius:3px;background:#84cc16"></span><span style="flex:1">その他の収入</span><b class="pos">${yen(otherInc)}</b></button>
   <button data-a="pf:side" style="all:unset;cursor:pointer;display:flex;align-items:center;gap:8px;width:100%;padding:7px 0;border-top:1px solid var(--line)"><span style="width:10px;height:10px;border-radius:3px;background:#14b8a6"></span><span style="flex:1">副業収入</span><b class="pos">${yen(sideInc)}</b></button></div>
   <div class="sec">明細</div>
-  <div class="seg sc">${[['all','すべて'],['salary','給与'],['income','収入'],['side','副業'],['card','カード'],['loan','ローン'],['fixed','固定費']].map(o=>`<button data-a="pf:${o[0]}" class="${pf===o[0]?'on':''}">${o[1]}</button>`).join('')}</div>`;
-  const list=(pf==='all'?all:pf==='side'?all.filter(p=>p.side):pf==='salary'?all.filter(isSal):pf==='income'?all.filter(p=>p.kind==='income'&&!p.side&&!isSal(p)):all.filter(p=>p.kind===pf)).slice().sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:0);
+  <div class="seg sc">${[['all','すべて'],['salary','給与'],['side','副業'],['card','カード'],['loan','ローン'],['fixed','固定費']].map(o=>`<button data-a="pf:${o[0]}" class="${pf===o[0]?'on':''}">${o[1]}</button>`).join('')}</div>`;
+  const list=(pf==='all'?all:pf==='side'?all.filter(p=>p.side):pf==='salary'?all.filter(isSal):all.filter(p=>p.kind===pf)).slice().sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:0);
   if(!list.length)return h+`<div class="empty"><p>この月の該当はありません</p></div>`;
   const byD={};list.forEach(p=>{(byD[p.date]=byD[p.date]||[]).push(p)});
   h+=`<div class="note" style="margin:6px 2px">${list.length}件 ・ 合計 ${yen(sum(list))}</div>`;
