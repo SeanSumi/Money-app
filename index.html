@@ -339,6 +339,7 @@ const tagStr=a=>(a||[]).map(t=>'#'+t).join(' ');
 function allTags(){const m={};S.txns.forEach(x=>(x.tags||[]).forEach(t=>m[t]=(m[t]||0)+1));S.recs.forEach(r=>(r.tags||[]).forEach(t=>{if(!m[t])m[t]=0}));return Object.keys(m).map(t=>({t,n:m[t]})).sort((a,b)=>b.n-a.n||(a.t<b.t?-1:1))}
 const SAL_RE=/給料|給与|賞与|ボーナス|月給|手当|お給料|サラリー/;
 const isSal=p=>p.kind==='income'&&!p.side&&SAL_RE.test(p.name||'');
+const isSideT=(...a)=>SIDE_RE.test(a.filter(x=>typeof x==='string').join(' '));
 const SIDE_RE=/副業|副収入|副収|サイドビジネス|アルバイト|バイト|フリーランス|業務委託|報酬|ギャラ|原稿料|売上|メルカリ|転売/;
 const KICON={side:'💼',income:'💰',card:'💳',loan:'🏦',fixed:'📌',other:'👛'};
 const TI={'カレンダー':'📅','円グラフ':'🥧','ホーム':'🏡','取引':'🧾','収支':'💸','予算':'🎯','資産':'💎','設定':'⚙️','マネー管理':'👛'};
@@ -1209,7 +1210,7 @@ function paymentsOf(m){
   S.cards.forEach(c=>cardInfo(c).st.forEach(s=>{if(ymOf(s.pay)===m)out.push({date:s.pay,name:cardPayName(c),sub:Number(s.key.slice(5))+'月締め・'+s.n+'件',kind:'card',amount:s.total,done:s.pay<=t,act:'card:'+c.id,acc:c.acc||(mainAcc()||{}).id})}));
   S.txns.forEach(x=>{
     if(ymOf(x.date)!==m)return;
-    if(x.type==='income')out.push({date:x.date,name:x.memo||'収入',sub:payName(x)+' に入金',kind:'income',side:SIDE_RE.test(x.memo||'')||(x.tags||[]).includes('副業'),amount:x.amount,done:x.date<=t,act:'txn:'+x.id,acc:x.acc});
+    if(x.type==='income')out.push({date:x.date,name:x.memo||'収入',sub:payName(x)+' に入金',kind:'income',side:isSideT(x.memo,catName(x.cat),...(x.tags||[]))||(x.tags||[]).includes('副業'),amount:x.amount,done:x.date<=t,act:'txn:'+x.id,acc:x.acc});
     else if(x.type==='loanpay')out.push({date:x.date,name:(S.loans.find(l=>l.id===x.loan)||{name:'ローン'}).name,sub:'',kind:'loan',amount:x.amount,done:x.date<=t,act:'txn:'+x.id,acc:x.acc});
     else if(x.type==='expense'&&!x.card)out.push({date:x.date,name:x.memo||catName(x.cat),sub:catName(x.cat)+' ・ '+payName(x),kind:(()=>{const an=(S.accounts.find(a=>a.id===x.acc)||{}).name;if(isFixedName(x.memo)||isFixedName(catName(x.cat)))return'fixed';if(isLoanName(an)||isLoanName(x.memo))return'loan';if(isCardName(an)||isCardName(x.memo))return'card';return x.src?'fixed':'other'})(),amount:x.amount,done:x.date<=t,act:'txn:'+x.id,acc:x.acc});
   });
@@ -1217,7 +1218,7 @@ function paymentsOf(m){
   S.accounts.forEach(a=>(a.log||[]).forEach(l=>{
     if(ymOf(l.date)!==m||!num(l.amt)||l.tr)return;
     const inn=num(l.amt)>0;
-    out.push({date:l.date,name:l.memo||(inn?'残高に追加':'残高から出金'),sub:(a.name||'')+(inn?' に追加':' から出金'),kind:inn?'income':'other',side:false,adj:true,amount:Math.abs(num(l.amt)),done:l.date<=t,act:'acc:'+a.id,acc:a.id});
+    out.push({date:l.date,name:l.memo||(inn?'残高に追加':'残高から出金'),sub:(a.name||'')+(inn?' に追加':' から出金'),kind:inn?'income':'other',side:inn&&isSideT(l.memo),adj:true,amount:Math.abs(num(l.amt)),done:l.date<=t,act:'acc:'+a.id,acc:a.id});
   }));
   if(m>=cur){
     S.loans.forEach(l=>{
@@ -1228,7 +1229,7 @@ function paymentsOf(m){
     S.recs.forEach(r=>{
       if(r.card)return;
       if(S.txns.some(x=>x.src===r.id&&ymOf(x.date)===m))return;
-      const d=(r.type==='income'?dayStr:payDayStr)(m,num(r.day)||1,true);if(d>t)out.push({date:d,name:r.name,sub:(r.type==='income'?'入金予定':catName(r.cat))+' ・ 予定（毎月自動）',side:r.type==='income'&&(SIDE_RE.test(r.name||'')||(r.tags||[]).includes('副業')),kind:r.type==='income'?'income':(()=>{const an=(S.accounts.find(a=>a.id===r.acc)||{}).name;return isFixedName(r.name)||isFixedName(catName(r.cat))?'fixed':isLoanName(r.name)||isLoanName(an)?'loan':isCardName(r.name)||isCardName(an)?'card':'fixed'})(),amount:num(r.amount),done:false,act:'rec:'+r.id,acc:r.acc});
+      const d=(r.type==='income'?dayStr:payDayStr)(m,num(r.day)||1,true);if(d>t)out.push({date:d,name:r.name,sub:(r.type==='income'?'入金予定':catName(r.cat))+' ・ 予定（毎月自動）',side:r.type==='income'&&(isSideT(r.name,catName(r.cat),...(r.tags||[]))),kind:r.type==='income'?'income':(()=>{const an=(S.accounts.find(a=>a.id===r.acc)||{}).name;return isFixedName(r.name)||isFixedName(catName(r.cat))?'fixed':isLoanName(r.name)||isLoanName(an)?'loan':isCardName(r.name)||isCardName(an)?'card':'fixed'})(),amount:num(r.amount),done:false,act:'rec:'+r.id,acc:r.acc});
     });
   }
   return out.sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:0);
