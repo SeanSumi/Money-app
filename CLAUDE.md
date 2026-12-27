@@ -4,7 +4,7 @@ iPhoneのホーム画面に置いて使う、自分専用の家計PWA。日本�
 
 ## 構成
 - `index.html` … アプリ本体のすべて（HTML・CSS・JSが1ファイル。ビルドなし。ここを直接編集する）
-- `sw.js` … オフライン用。`index.html`を直したら、反映が遅いときは `CACHE` の名前（`money-v3`）を変える
+- `sw.js` … オフライン用。保存版をすぐ表示し、最新版は裏で取る（直した内容は、次に開いたときに出る）。`sw.js`の保存のしかたを変えたら `CACHE` の名前（`money-v4`）を変える
 - `manifest.webmanifest`、`icon-*.png` … ホーム画面用
 - 公開: GitHub Pages（main ブランチ）。pushすると1〜3分で反映
 
